@@ -1,0 +1,26 @@
+[Unit]
+Description=Lunaria Discord 同伴ボット
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=lunaria
+Group=lunaria
+WorkingDirectory=/opt/lunaria
+ExecStart=/opt/lunaria/lunaria
+EnvironmentFile=/etc/lunaria/env
+Restart=on-failure
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=20
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/lunaria
+MemoryMax=128M
+LimitNOFILE=4096
+
+[Install]
+WantedBy=multi-user.target

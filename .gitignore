@@ -1,0 +1,6 @@
+.env
+/lunaria
+/dist/
+*.exe
+.env.*
+!.env.example

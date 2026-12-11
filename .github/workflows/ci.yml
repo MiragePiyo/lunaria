@@ -1,0 +1,125 @@
+name: CI / Deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-lunaria
+  cancel-in-progress: false
+
+jobs:
+
+  check:
+    name: Check
+    # 静的バイナリ。22.04 以降の x86_64 で動く
+    runs-on: ubuntu-22.04
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: 整形チェック
+        run: |
+          out="$(gofmt -l .)"
+          if [ -n "$out" ]; then
+            echo "✗ gofmt が必要:" >&2
+            echo "$out" >&2
+            exit 1
+          fi
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: テスト
+        run: go test ./...
+
+      - name: シェルの構文チェック
+        run: bash -n setup/*.sh
+
+      - name: リリースビルド
+        env:
+          CGO_ENABLED: "0"
+          GOOS: linux
+          GOARCH: amd64
+        run: |
+          mkdir -p out
+          go build -trimpath -ldflags "-s -w" -o out/lunaria ./cmd/lunaria
+          go build -trimpath -ldflags "-s -w" -o out/bootstrap-profiles ./cmd/bootstrap-profiles
+
+      - name: 実行ファイルを保存
+        uses: actions/upload-artifact@v4
+        with:
+          name: lunaria-binary
+          path: out
+          if-no-files-found: error
+          retention-days: 7
+
+  deploy:
+    name: Deploy
+    needs: check
+    # Variables の DEPLOY_ENABLED を true にするまでは配備しない（サーバーを作る前に失敗しないため）。
+    # 宛先はログに出さないよう、すべて Secrets から読む（Secrets は job の if に書けない）。
+    if: >-
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      github.ref == 'refs/heads/main' &&
+      vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-22.04
+    env:
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_PORT: ${{ secrets.DEPLOY_PORT || '22' }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER || 'lunaria-deploy' }}
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: lunaria-binary
+          path: build
+
+      - name: 配備用 tar を作る
+        run: |
+          STAGE="$RUNNER_TEMP/stage"
+          mkdir "$STAGE"
+          install -m 755 build/lunaria "$STAGE/lunaria"
+          install -m 755 build/bootstrap-profiles "$STAGE/bootstrap-profiles"
+          cp -r prompts setup migrations "$STAGE/"
+          # 受け取り側はシンボリックリンクを拒否する。残っていれば止める
+          links="$(find "$STAGE" -type l)"
+          if [ -n "$links" ]; then
+            echo "✗ シンボリックリンクが残っている:" >&2; echo "$links" >&2; exit 1
+          fi
+          # 秘密情報の .env* は入れない
+          envs="$(find "$STAGE" -name '.env*')"
+          if [ -n "$envs" ]; then
+            echo "✗ .env* が入っている:" >&2; echo "$envs" >&2; exit 1
+          fi
+          tar -C "$STAGE" -czf "$RUNNER_TEMP/app.tgz" .
+
+      - name: サーバーへ送る
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          if [ -z "${DEPLOY_HOST:-}" ] || [ -z "${DEPLOY_SSH_KEY:-}" ] || [ -z "${DEPLOY_KNOWN_HOSTS:-}" ]; then
+            echo "✗ DEPLOY_HOST と DEPLOY_SSH_KEY と DEPLOY_KNOWN_HOSTS が必要です" >&2
+            exit 1
+          fi
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy_key -p "$DEPLOY_PORT" -o StrictHostKeyChecking=yes -o BatchMode=yes \
+            "$DEPLOY_USER@$DEPLOY_HOST" < "$RUNNER_TEMP/app.tgz"
+
+      - name: SSH鍵を破棄
+        if: always()
+        run: rm -f ~/.ssh/deploy_key ~/.ssh/known_hosts

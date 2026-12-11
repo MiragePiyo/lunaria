@@ -1,0 +1,5 @@
+# Merge into the Supabase project config if one already exists.
+# JWT verification stays on. The bot sends the service role key.
+
+[functions.lunaria-embed]
+verify_jwt = true
