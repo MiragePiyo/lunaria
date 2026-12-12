@@ -13,7 +13,7 @@ import (
 
 func TestSpeakerNameIsUsername(t *testing.T) {
 	human := &discordgo.Message{
-		Author:  &discordgo.User{ID: "1", Username: "miragepiyo", GlobalName: "オーナー"},
+		Author:  &discordgo.User{ID: "1", Username: "taro", GlobalName: "オーナー"},
 		Member:  &discordgo.Member{Nick: "ウォォ‼️ニックネーム‼️"},
 		Content: "<@2> おはよう <@!3>",
 		Mentions: []*discordgo.User{
@@ -21,7 +21,7 @@ func TestSpeakerNameIsUsername(t *testing.T) {
 			{ID: "3", Username: "noel", GlobalName: "Noel", Bot: true},
 		},
 	}
-	if displayName(human) != "miragepiyo" {
+	if displayName(human) != "taro" {
 		t.Fatalf("human %q", displayName(human))
 	}
 	if got := messageText(human); got != "@member_a おはよう @Noel" {

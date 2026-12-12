@@ -570,9 +570,6 @@ func mentionOf(text string, mentions map[string]string) (string, string) {
 	if id, ok := mentions[strings.ToLower(name)]; ok {
 		return id, name
 	}
-	if strings.EqualFold(name, "miragepiyo") && schedule.OwnerID != "" {
-		return schedule.OwnerID, name
-	}
 	return "", name
 }
 

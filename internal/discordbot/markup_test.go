@@ -10,29 +10,29 @@ import (
 
 func TestMarkupRoundTripAndCode(t *testing.T) {
 	look := Look{
-		User:    func(id string) (string, bool) { return map[string]string{"42": "miragepiyo"}[id], id == "42" },
+		User:    func(id string) (string, bool) { return map[string]string{"42": "taro"}[id], id == "42" },
 		Role:    func(id string) (string, bool) { return "常連", id == "9" },
 		Channel: func(id string) (string, bool) { return "雑談", id == "7" },
 		Now:     func() time.Time { return time.Unix(1735689600, 0).Add(2 * time.Hour) },
 	}
 	in := "ねえ <@42> <#7> <@&9> <:lunaria:99> <a:wave:100> <t:1735689600:F> <t:1735689600:R> <@999>"
 	got := Render(in, look)
-	for _, want := range []string{"@miragepiyo", "#雑談", "@常連", ":lunaria:", ":wave:", "2025年1月1日 09:00 JST", "2時間前", "<@999>"} {
+	for _, want := range []string{"@taro", "#雑談", "@常連", ":lunaria:", ":wave:", "2025年1月1日 09:00 JST", "2時間前", "<@999>"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("missing %q in %q", want, got)
 		}
 	}
-	code := "そのまま `<@42>` と\n```\n<#7> :smile:\n```\n終わり @miragepiyo"
+	code := "そのまま `<@42>` と\n```\n<#7> :smile:\n```\n終わり @taro"
 	rendered := Render(code, look)
-	if !strings.Contains(rendered, "`<@42>`") || !strings.Contains(rendered, "<#7>") || !strings.Contains(rendered, "終わり @miragepiyo") {
+	if !strings.Contains(rendered, "`<@42>`") || !strings.Contains(rendered, "<#7>") || !strings.Contains(rendered, "終わり @taro") {
 		t.Fatal(rendered)
 	}
 	book := Book{
-		Users:    []NameID{{ID: "42", Name: "miragepiyo"}},
+		Users:    []NameID{{ID: "42", Name: "taro"}},
 		Channels: []NameID{{ID: "7", Name: "雑談"}},
 		Emojis:   []*discordgo.Emoji{{ID: "99", Name: "lunaria", Available: true}},
 	}
-	out := Dress("呼ぶ @miragepiyo #雑談 :lunaria: :smile: @nobody #無い @everyone", book)
+	out := Dress("呼ぶ @taro #雑談 :lunaria: :smile: @nobody #無い @everyone", book)
 	if !strings.Contains(out, (&discordgo.User{ID: "42"}).Mention()) {
 		t.Fatal(out)
 	}
@@ -45,7 +45,7 @@ func TestMarkupRoundTripAndCode(t *testing.T) {
 	if !strings.Contains(out, "😄") || !strings.Contains(out, "@nobody") || !strings.Contains(out, "#無い") || !strings.Contains(out, "@everyone") {
 		t.Fatal(out)
 	}
-	keptIn := "コード `<@42>` `@miragepiyo` `#雑談` `:lunaria:`"
+	keptIn := "コード `<@42>` `@taro` `#雑談` `:lunaria:`"
 	if kept := Dress(keptIn, book); kept != keptIn {
 		t.Fatal(kept)
 	}
@@ -84,7 +84,7 @@ func TestStateFillsMissingMention(t *testing.T) {
 			ID: "7", Name: "雑談", GuildID: "g", Type: discordgo.ChannelTypeGuildText,
 		}},
 		Members: []*discordgo.Member{{
-			User: &discordgo.User{ID: "42", Username: "miragepiyo"},
+			User: &discordgo.User{ID: "42", Username: "taro"},
 		}},
 		Emojis: []*discordgo.Emoji{{ID: "99", Name: "lunaria", Available: true}},
 	}); err != nil {
@@ -93,12 +93,12 @@ func TestStateFillsMissingMention(t *testing.T) {
 	s := &discordgo.Session{State: state}
 	m := &discordgo.Message{GuildID: "g", ChannelID: "7", Content: "<@42> <#7> <@&9>"}
 	got := readable(s, m, m.Content)
-	if got != "@miragepiyo #雑談 @常連" {
+	if got != "@taro #雑談 @常連" {
 		t.Fatal(got)
 	}
 	b := &Bot{Session: s, speakers: map[string][]NameID{}}
-	b.remember("7", "42", "miragepiyo")
-	dressed := b.dress("7", "@miragepiyo #雑談 :lunaria:")
+	b.remember("7", "42", "taro")
+	dressed := b.dress("7", "@taro #雑談 :lunaria:")
 	if !strings.Contains(dressed, "<@42>") || !strings.Contains(dressed, "<#7>") || !strings.Contains(dressed, "<:lunaria:99>") {
 		t.Fatal(dressed)
 	}

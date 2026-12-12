@@ -11,7 +11,7 @@ func TestFormatStandingKeepsFocusAndShortOwner(t *testing.T) {
 	got := formatStanding(
 		[]member{
 			{DiscordID: "u2", DisplayName: "花子"},
-			{DiscordID: testOwnerID, DisplayName: "miragepiyo"},
+			{DiscordID: testOwnerID, DisplayName: "taro"},
 			{DiscordID: "u9", DisplayName: "次郎"},
 		},
 		[]note{
@@ -30,7 +30,7 @@ func TestFormatStandingKeepsFocusAndShortOwner(t *testing.T) {
 	if strings.Contains(got, "次郎") || strings.Contains(got, "深夜") {
 		t.Fatalf("unfocused member leaked\n%s", got)
 	}
-	if !strings.Contains(got, "オーナー要約 miragepiyo") || !strings.Contains(got, "…") {
+	if !strings.Contains(got, "オーナー要約 taro") || !strings.Contains(got, "…") {
 		t.Fatalf("owner summary\n%s", got)
 	}
 	if strings.Count(got, "あ") > 20 {

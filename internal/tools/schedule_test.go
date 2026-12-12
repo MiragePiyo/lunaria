@@ -99,9 +99,9 @@ func TestSchedulePhrases(t *testing.T) {
 	ctx := WithCaller(context.Background(), Caller{
 		AuthorID:  "u1",
 		ChannelID: "c1",
-		Mentions:  map[string]string{"miragepiyo": schedule.OwnerID},
+		Mentions:  map[string]string{"taro": schedule.OwnerID},
 	})
-	line, ok := r.Try(ctx, "schedule", json.RawMessage(`{"action":"add","text":"21時に@miragepiyoを呼び出すこと覚えておいて"}`))
+	line, ok := r.Try(ctx, "schedule", json.RawMessage(`{"action":"add","text":"21時に@taroを呼び出すこと覚えておいて"}`))
 	if !ok || !strings.Contains(line, "21時") || !strings.Contains(line, "これで覚える？") || len(mem.added) != 0 {
 		t.Fatalf("%s %v %#v", line, ok, mem.added)
 	}
@@ -126,7 +126,7 @@ func TestSchedulePhrases(t *testing.T) {
 	if mem.added[1].RunAt.Day() != 30 || mem.added[1].RunAt.Hour() != 8 {
 		t.Fatal(mem.added[1].RunAt)
 	}
-	tool, _, ok := RouteFast("21時に@miragepiyoを呼び出すこと覚えておいて", now, loc)
+	tool, _, ok := RouteFast("21時に@taroを呼び出すこと覚えておいて", now, loc)
 	if !ok || tool != "schedule" {
 		t.Fatalf("route %s %v", tool, ok)
 	}

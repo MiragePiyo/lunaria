@@ -4,7 +4,7 @@ import "testing"
 
 func TestStripMetaLeakDropsPostedJSON(t *testing.T) {
 	samples := []string{
-		`{"mode":"reply","addressee_name":"miragepiyo","reactions":[]} いや、正しくはこうです / 落ち着いて、JSON 一つだけ出します`,
+		`{"mode":"reply","addressee_name":"taro","reactions":[]} いや、正しくはこうです / 落ち着いて、JSON 一つだけ出します`,
 		`{"mode":"reply","addressee_name":"member_c","reactions":[]} いや、余計なものを混ぜてました、正しくは一つだけです`,
 	}
 	for _, s := range samples {

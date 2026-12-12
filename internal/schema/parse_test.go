@@ -3,9 +3,9 @@ package schema
 import "testing"
 
 func TestParseSpokenKeepsSpeechOutsideMeta(t *testing.T) {
-	raw := "あたしがやる\n\n<<<meta>>>\n{\"mode\":\"reply\",\"reply_to_index\":1,\"addressee_name\":\"miragepiyo\"}"
+	raw := "あたしがやる\n\n<<<meta>>>\n{\"mode\":\"reply\",\"reply_to_index\":1,\"addressee_name\":\"taro\"}"
 	got, err := ParseSpoken(raw)
-	if err != nil || got.Text != "あたしがやる" || got.AddresseeName != "miragepiyo" || got.ReplyToIndex == nil || *got.ReplyToIndex != 1 {
+	if err != nil || got.Text != "あたしがやる" || got.AddresseeName != "taro" || got.ReplyToIndex == nil || *got.ReplyToIndex != 1 {
 		t.Fatalf("%+v %v", got, err)
 	}
 }

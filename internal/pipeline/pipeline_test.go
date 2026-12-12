@@ -722,9 +722,9 @@ func (okRemind) Add(context.Context, string, string, string, string, time.Time) 
 
 func TestMetaLeakIsNotPosted(t *testing.T) {
 	samples := []string{
-		`{"mode":"reply","addressee_name":"miragepiyo","reactions":[]} いや、正しくはこうです / 落ち着いて、JSON 一つだけ出します`,
+		`{"mode":"reply","addressee_name":"taro","reactions":[]} いや、正しくはこうです / 落ち着いて、JSON 一つだけ出します`,
 		`{"mode":"reply","addressee_name":"member_c","reactions":[]} いや、余計なものを混ぜてました、正しくは一つだけです`,
-		`{"mode":"reply","reply_to_index":1,"text":"{\"mode\":\"reply\",\"addressee_name\":\"miragepiyo\",\"reactions\":[]} いや、正しくはこうです / 落ち着いて、JSON 一つだけ出します"}`,
+		`{"mode":"reply","reply_to_index":1,"text":"{\"mode\":\"reply\",\"addressee_name\":\"taro\",\"reactions\":[]} いや、正しくはこうです / 落ち着いて、JSON 一つだけ出します"}`,
 	}
 	for _, sample := range samples {
 		sink := &memSink{}
@@ -740,7 +740,7 @@ func TestMetaLeakIsNotPosted(t *testing.T) {
 			Sink: sink,
 		}
 		if err := p.Respond(context.Background(), Turn{
-			ChannelID: "c", AuthorID: "u2", AuthorName: "miragepiyo", MessageID: "m2", History: history(),
+			ChannelID: "c", AuthorID: "u2", AuthorName: "taro", MessageID: "m2", History: history(),
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -755,12 +755,12 @@ func TestSpokenMetaSeparatesSpeech(t *testing.T) {
 	p := &Pipeline{
 		Opt: Options{Prompts: testPrompts(t), WindowLLM: false, Router: false, MaxTokens: 800},
 		LLM: &scriptLLM{fn: func(llm.Request) (llm.Response, error) {
-			return llm.Response{Content: "あたしがやる\n\n<<<meta>>>\n{\"mode\":\"reply\",\"reply_to_index\":1,\"addressee_name\":\"miragepiyo\"}"}, nil
+			return llm.Response{Content: "あたしがやる\n\n<<<meta>>>\n{\"mode\":\"reply\",\"reply_to_index\":1,\"addressee_name\":\"taro\"}"}, nil
 		}},
 		Sink: sink,
 	}
 	if err := p.Respond(context.Background(), Turn{
-		ChannelID: "c", AuthorID: "u2", AuthorName: "miragepiyo", MessageID: "m2", History: history(),
+		ChannelID: "c", AuthorID: "u2", AuthorName: "taro", MessageID: "m2", History: history(),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -784,11 +784,11 @@ func TestFocusAndRecallFailureStillReplies(t *testing.T) {
 	}
 	hist := []window.Message{
 		{ID: "m1", AuthorID: "u1", AuthorName: "花子", Text: "見た目どうしたの", At: time.Date(2026, 11, 29, 14, 0, 0, 0, time.UTC)},
-		{ID: "m2", AuthorID: "u2", AuthorName: "miragepiyo", Text: "AIで見た目も作ったの？", At: time.Date(2026, 11, 29, 14, 5, 0, 0, time.UTC), ReplyTo: "m1"},
+		{ID: "m2", AuthorID: "u2", AuthorName: "taro", Text: "AIで見た目も作ったの？", At: time.Date(2026, 11, 29, 14, 5, 0, 0, time.UTC), ReplyTo: "m1"},
 		{ID: "old", AuthorID: "u9", AuthorName: "次郎", Text: "別の話", At: time.Date(2026, 11, 29, 13, 0, 0, 0, time.UTC)},
 	}
 	if err := p.Respond(context.Background(), Turn{
-		ChannelID: "c", AuthorID: "u2", AuthorName: "miragepiyo", MessageID: "m2",
+		ChannelID: "c", AuthorID: "u2", AuthorName: "taro", MessageID: "m2",
 		Content: "AIで見た目も作ったの？", MentionIDs: []string{"u8"}, History: hist,
 	}); err != nil {
 		t.Fatal(err)

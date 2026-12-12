@@ -20,7 +20,7 @@ func TestParseSearchPhrases(t *testing.T) {
 	if !q.After.Equal(time.Date(2026, 11, 16, 0, 0, 0, 0, loc)) || !q.Before.Equal(time.Date(2026, 11, 23, 0, 0, 0, 0, loc)) {
 		t.Fatalf("week %s %s", q.After, q.Before)
 	}
-	q, ok = ParseSearch("@miragepiyo が前に貼ってたリンク探して", now, loc, map[string]string{"miragepiyo": "100000000000000001"})
+	q, ok = ParseSearch("@taro が前に貼ってたリンク探して", now, loc, map[string]string{"taro": "100000000000000001"})
 	if !ok || q.Content != "" || q.AuthorID != "100000000000000001" || len(q.Has) != 1 || q.Has[0] != "link" {
 		t.Fatalf("%+v", q)
 	}
@@ -44,7 +44,7 @@ func TestSearchHidesMentionsAndInvisibleChannels(t *testing.T) {
 	hits := VisibleHits([]Hit{
 		{GuildID: "g", ChannelID: "hidden", MessageID: "1", Author: "a", Excerpt: "<@123> 秘密"},
 		{GuildID: "g", ChannelID: "nsfw", MessageID: "2", NSFW: true, Excerpt: "no"},
-		{GuildID: "g", ChannelID: "ok", MessageID: "3", Author: "miragepiyo", Excerpt: "<@999> スプラやった", At: time.Date(2026, 11, 20, 21, 4, 0, 0, time.UTC)},
+		{GuildID: "g", ChannelID: "ok", MessageID: "3", Author: "taro", Excerpt: "<@999> スプラやった", At: time.Date(2026, 11, 20, 21, 4, 0, 0, time.UTC)},
 	}, func(id string) bool { return id == "ok" || id == "nsfw" })
 	if len(hits) != 1 || hits[0].MessageID != "3" {
 		t.Fatalf("%+v", hits)
@@ -53,7 +53,7 @@ func TestSearchHidesMentionsAndInvisibleChannels(t *testing.T) {
 	if strings.Contains(got, "<@") || strings.Contains(got, "@everyone") || !strings.Contains(got, "https://discord.com/channels/g/ok/3") {
 		t.Fatal(got)
 	}
-	if !strings.Contains(got, "スプラやった") || !strings.Contains(got, "miragepiyo") {
+	if !strings.Contains(got, "スプラやった") || !strings.Contains(got, "taro") {
 		t.Fatal(got)
 	}
 }
@@ -78,7 +78,7 @@ func (f fakeSearch) Search(context.Context, string, string, Query) (Page, error)
 func TestSearchLineUsesOnlyHits(t *testing.T) {
 	r := &Registry{
 		Messages: fakeSearch{page: Page{Total: 1, Hits: []Hit{{
-			GuildID: "g", ChannelID: "c", MessageID: "m", Author: "miragepiyo", Excerpt: "スプラやった",
+			GuildID: "g", ChannelID: "c", MessageID: "m", Author: "taro", Excerpt: "スプラやった",
 			At: time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC),
 		}}}},
 		Loc: time.FixedZone("JST", 9*3600),
