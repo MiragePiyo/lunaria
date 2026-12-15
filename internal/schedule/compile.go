@@ -15,7 +15,7 @@ var (
 	reMentionAny = regexp.MustCompile(`<@!?\d+>|@[A-Za-z0-9_.]+`)
 )
 
-const compileSystem = "利用者が頼んだ定期連絡をJSONにする。kind は weather, reminder, live のいずれか。天気なら places に地名の配列、condition は always, rain, warning。豪雨や大雨の警報は warning と warning=大雨。雨のときだけなら rain。templates は投稿用のひな型を2つ。一人称はあたし。ツンデレのメイド。文末の句点は付けない。穴は {facts} {mention} {subject} だけ。利用者の文をひな型へ写さない。subject は短い用件。JSONだけ。"
+const compileSystem = "利用者が頼んだ定期連絡をJSONにする。kind は weather, reminder, live のいずれか。天気なら places に地名の配列、condition は always, rain, warning。豪雨や大雨の警報は warning と warning=大雨。雨のときだけなら rain。templates は投稿用のひな型を4つから6つ。文の形を変え、どれも利用者へのリマインドか質問にする。自慢は書かない。一人称はあたし。ツンデレのメイド。句点は付けない。節は「、」「！」「？」か改行で分ける。穴は {facts} {mention} {subject} だけ。利用者の文をひな型へ写さない。subject は短い用件。JSONだけ。"
 
 // CompileLLM は自然文を仕様の下書きにする。地点コードは付けない。
 func CompileLLM(ctx context.Context, llm Completer, text string) (Intent, error) {
