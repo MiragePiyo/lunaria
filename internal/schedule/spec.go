@@ -29,6 +29,8 @@ type Spec struct {
 	Warning     string   `json:"warning,omitempty"`
 	Places      []Place  `json:"places,omitempty"`
 	Templates   []string `json:"templates,omitempty"`
+	// RowID は表の主キー。ひな型の日替わりだけに使い、JSON には出さない。
+	RowID int64 `json:"-"`
 }
 
 // Intent はモデルか規則が読み取った中身。地点コードはまだ無い。
@@ -178,14 +180,14 @@ func whenLabel(d Draft, loc *time.Location) string {
 	return fmt.Sprintf("%d時%d分", at.Hour(), at.Minute())
 }
 
-// Say はひな型の穴を埋める。原文は入れない。句点は残さない。
+// Say はひな型の穴を埋める。原文は入れない。文中の句点は改行にし、末尾の句点は落とす。
 func (s Spec) Say(facts string, now time.Time) string {
 	tmpl := s.pick(now)
 	mention := mentionTokens(s.MentionIDs)
 	out := strings.ReplaceAll(tmpl, "{facts}", strings.TrimSpace(facts))
 	out = strings.ReplaceAll(out, "{subject}", strings.TrimSpace(s.Subject))
 	out = strings.ReplaceAll(out, "{mention}", mention)
-	out = strings.ReplaceAll(out, "。", "")
+	out = breakPeriods(out)
 	out = strings.TrimSpace(out)
 	if mention != "" && !strings.Contains(out, "<@") {
 		out = strings.TrimSpace(mention + " " + out)
@@ -205,7 +207,48 @@ func (s Spec) pick(now time.Time) string {
 	if now.IsZero() {
 		now = time.Now()
 	}
-	return list[now.In(tokyo).YearDay()%len(list)]
+	return list[templateIndex(s.RowID, now, len(list))]
+}
+
+// templateEpoch はひな型番号の連鎖の起点。翌日からは前日と重ならない。
+var templateEpoch = time.Date(2000, 1, 1, 0, 0, 0, 0, tokyo)
+
+// templateIndex は行 ID と現地の日付からひな型を選ぶ。同じ日は同じ番号。
+// 起点以降でひな型が2つ以上なら、前日と重なった番号は一つ進める。乱数は使わない。
+func templateIndex(id int64, now time.Time, n int) int {
+	if n <= 1 {
+		return 0
+	}
+	day := localDate(now)
+	start := templateEpoch
+	if day.Before(start) {
+		start = day
+	}
+	prev := -1
+	idx := 0
+	for d := start; !d.After(day); d = d.AddDate(0, 0, 1) {
+		idx = hashIndex(id, d, n)
+		if idx == prev {
+			idx = (idx + 1) % n
+		}
+		prev = idx
+	}
+	return idx
+}
+
+func localDate(now time.Time) time.Time {
+	now = now.In(tokyo)
+	return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, tokyo)
+}
+
+// hashIndex は行 ID と現地の日付を混ぜ、ひな型の番号にする。
+func hashIndex(id int64, day time.Time, n int) int {
+	days := day.Unix() / 86400
+	x := uint64(id)*0x9E3779B185EBCA87 + uint64(days)*0xC2B2AE3D27D4EB4F
+	x ^= x >> 33
+	x *= 0xff51afd7ed558ccd
+	x ^= x >> 33
+	return int(x % uint64(n))
 }
 
 func defaultTemplates(kind, cond string) []string {
@@ -213,7 +256,7 @@ func defaultTemplates(kind, cond string) []string {
 	case kind == KindReminder:
 		return []string{
 			"{mention} {subject}、終わった？頼まれてたから聞いてあげてるんだからね",
-			"{mention} {subject}、まだでしょ。あたしが覚えてたんだから",
+			"{mention} {subject}、まだでしょ\nあたしが覚えてたんだから",
 		}
 	case cond == "warning":
 		return []string{
@@ -233,23 +276,99 @@ func defaultTemplates(kind, cond string) []string {
 	}
 }
 
+const maxTemplates = 12
+
 func sanitizeTemplates(in []string, request string) []string {
 	request = strings.TrimSpace(request)
 	var out []string
 	for _, tmpl := range in {
-		tmpl = strings.TrimSpace(strings.ReplaceAll(tmpl, "。", ""))
+		raw := strings.TrimSpace(tmpl)
+		if raw == "" {
+			continue
+		}
+		plain := strings.TrimSpace(strings.ReplaceAll(raw, "。", ""))
+		if plain == "" {
+			continue
+		}
+		if request != "" && utf8.RuneCountInString(request) >= 12 && strings.Contains(plain, request) {
+			continue
+		}
+		tmpl = strings.TrimSpace(breakPeriods(raw))
 		if tmpl == "" {
 			continue
 		}
-		if request != "" && utf8.RuneCountInString(request) >= 12 && strings.Contains(tmpl, request) {
-			continue
-		}
 		out = append(out, tmpl)
-		if len(out) == 3 {
+		if len(out) == maxTemplates {
 			break
 		}
 	}
 	return out
+}
+
+// breakPeriods は文中の「。」を改行にし、末尾の「。」は落とす。
+// その前後の空白と、重なった改行は一つに畳む。
+func breakPeriods(s string) string {
+	if !strings.Contains(s, "。") {
+		return s
+	}
+	var b strings.Builder
+	rs := []rune(s)
+	for i := 0; i < len(rs); i++ {
+		if rs[i] != '。' {
+			b.WriteRune(rs[i])
+			continue
+		}
+		j := i + 1
+		for j < len(rs) && isPeriodGap(rs[j]) {
+			j++
+		}
+		if j >= len(rs) {
+			break
+		}
+		b.WriteByte('\n')
+		i = j - 1
+	}
+	return collapseBreaks(b.String())
+}
+
+func isPeriodGap(r rune) bool {
+	switch r {
+	case ' ', '\t', '\n', '\r', '　', '。':
+		return true
+	default:
+		return false
+	}
+}
+
+func isHorizSpace(r rune) bool {
+	return r == ' ' || r == '\t' || r == '　'
+}
+
+func collapseBreaks(s string) string {
+	var b strings.Builder
+	rs := []rune(s)
+	for i := 0; i < len(rs); {
+		if isHorizSpace(rs[i]) || rs[i] == '\n' || rs[i] == '\r' {
+			j := i
+			nl := false
+			for j < len(rs) && (isHorizSpace(rs[j]) || rs[j] == '\n' || rs[j] == '\r') {
+				if rs[j] == '\n' || rs[j] == '\r' {
+					nl = true
+				}
+				j++
+			}
+			if nl {
+				b.WriteByte('\n')
+			} else {
+				b.WriteString(string(rs[i:j]))
+			}
+			i = j
+			continue
+		}
+		b.WriteRune(rs[i])
+		i++
+	}
+	return strings.TrimSpace(b.String())
 }
 
 func mentionTokens(ids []string) string {

@@ -192,6 +192,7 @@ func specFromRow(row Row) Spec {
 		if len(spec.MentionIDs) == 0 && row.MentionID != "" {
 			spec.MentionIDs = []string{row.MentionID}
 		}
+		spec.RowID = row.ID
 		return spec
 	}
 	if row.CheckKind == KindWeather {
@@ -211,6 +212,7 @@ func specFromRow(row Row) Spec {
 			spec.Places = append(spec.Places, Place{Name: strings.TrimSpace(name)})
 		}
 		spec.Templates = defaultTemplates(spec.Kind, spec.Condition)
+		spec.RowID = row.ID
 		return spec
 	}
 	return Spec{
@@ -219,6 +221,7 @@ func specFromRow(row Row) Spec {
 		RequesterID: row.MemberID,
 		MentionIDs:  mentionIDs(row.MentionID),
 		Templates:   []string{row.Prompt},
+		RowID:       row.ID,
 	}
 }
 
