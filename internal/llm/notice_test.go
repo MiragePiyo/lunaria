@@ -50,6 +50,9 @@ func TestKindOf(t *testing.T) {
 	if KindOf(&StatusError{Code: 401}) != "認証エラー" {
 		t.Fatal("401")
 	}
+	if KindOf(&StatusError{Code: 402}) != "利用上限" {
+		t.Fatal("402")
+	}
 	if KindOf(ErrAllowance) != "利用上限" {
 		t.Fatal("allowance")
 	}

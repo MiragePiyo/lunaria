@@ -7,10 +7,17 @@ var effortLadder = []string{"none", "low", "medium", "high", "max"}
 
 // 一覧 API が reasoning_options を返さないときの既定。
 // deepseek は none から max まで、glm は low|high|max、hy4 は none|high。
+// Mistral 上の deepseek-v4-1-flash-1017 は none|low|high|max。medium は近い値へ寄せる。
 var builtinEffort = map[string][]string{
-	"hy4-flash-free":      {"none", "high"},
-	"glm-5.3-flash":       {"low", "high", "max"},
-	"deepseek-v4.1-flash": {"none", "low", "medium", "high", "max"},
+	"hy4-flash-free":           {"none", "high"},
+	"glm-5.3-flash":            {"low", "high", "max"},
+	"deepseek-v4.1-flash":      {"none", "low", "medium", "high", "max"},
+	"deepseek-v4-1-flash-1017": {"none", "low", "high", "max"},
+	"zai-glm-5-3":              {"low", "high", "max"},
+	"zai-glm-5-3-flash":        {"low", "high", "max"},
+	"mistral-small-2603":       {"none", "high"},
+	"mistral-medium-3-5":       {"none", "high"},
+	"mistral-large-4-0":        {"low", "medium", "high"},
 }
 
 // ParseEffort は none|low|medium|high|max と、空（パラメータを付けない）を受ける。

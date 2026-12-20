@@ -204,7 +204,7 @@ func (c *Client) attempt(ctx context.Context, req Request, fallback bool) (Respo
 	}
 	req.MaxTokens = budgetTokens(req.MaxTokens, reasoning)
 	sent := req.MaxTokens
-	body, err := buildBody(model, reasoning, req)
+	body, err := buildBody(base, model, reasoning, req)
 	if err != nil {
 		return Response{}, err
 	}
@@ -305,10 +305,11 @@ func (c *Client) http() *http.Client {
 	return &http.Client{}
 }
 
-func buildBody(model, reasoning string, req Request) ([]byte, error) {
+func buildBody(base, model, reasoning string, req Request) ([]byte, error) {
+	mistral := MistralAPI(base)
 	msgs := make([]json.RawMessage, 0, len(req.Messages))
 	for _, m := range req.Messages {
-		b, err := json.Marshal(m)
+		b, err := marshalMessage(m, mistral)
 		if err != nil {
 			return nil, err
 		}
@@ -323,7 +324,10 @@ func buildBody(model, reasoning string, req Request) ([]byte, error) {
 	}
 	if req.Stream {
 		payload["stream"] = true
-		payload["stream_options"] = map[string]any{"include_usage": true}
+		// Mistral rejects stream_options with 422 extra_forbidden.
+		if !mistral {
+			payload["stream_options"] = map[string]any{"include_usage": true}
+		}
 	}
 	if reasoning != "" {
 		payload["reasoning_effort"] = reasoning
@@ -375,18 +379,18 @@ func buildBody(model, reasoning string, req Request) ([]byte, error) {
 }
 
 func (m Message) MarshalJSON() ([]byte, error) {
+	return marshalMessage(m, false)
+}
+
+func marshalMessage(m Message, mistral bool) ([]byte, error) {
 	payload := map[string]any{"role": m.Role}
 	switch {
 	case m.Role == "tool":
 		payload["content"] = m.Content
 		payload["tool_call_id"] = m.ToolCallID
 	case len(m.ToolCalls) > 0:
-		if m.Content == "" {
-			payload["content"] = nil
-		} else {
-			payload["content"] = m.Content
-		}
-		if m.Reasoning != "" {
+		payload["content"] = assistantContent(m, mistral)
+		if !mistral && m.Reasoning != "" {
 			payload["reasoning_content"] = m.Reasoning
 		}
 		calls := make([]map[string]any, 0, len(m.ToolCalls))
@@ -402,9 +406,35 @@ func (m Message) MarshalJSON() ([]byte, error) {
 		}
 		payload["tool_calls"] = calls
 	default:
-		payload["content"] = m.Content
+		if mistral && m.Reasoning != "" && m.Role == "assistant" {
+			payload["content"] = assistantContent(m, true)
+		} else {
+			payload["content"] = m.Content
+		}
 	}
 	return json.Marshal(payload)
+}
+
+// assistantContent is the assistant payload. Mistral rejects reasoning_content,
+// so a replayed thinking trace is sent as a typed thinking chunk instead.
+func assistantContent(m Message, mistral bool) any {
+	if mistral && m.Reasoning != "" {
+		parts := []map[string]any{{
+			"type": "thinking",
+			"thinking": []map[string]any{{
+				"type": "text",
+				"text": m.Reasoning,
+			}},
+		}}
+		if m.Content != "" {
+			parts = append(parts, map[string]any{"type": "text", "text": m.Content})
+		}
+		return parts
+	}
+	if m.Content == "" {
+		return nil
+	}
+	return m.Content
 }
 
 func decodeCompletion(raw []byte) (Response, error) {
@@ -434,10 +464,14 @@ func decodeCompletion(raw []byte) (Response, error) {
 		return Response{}, fmt.Errorf("completion has no choices")
 	}
 	msg := wire.Choices[0].Message
-	content := stripThink(decodeContent(msg.Content))
-	reasoning := textField(msg.ReasoningContent)
+	visible, embedded := splitContent(msg.Content)
+	content := stripThink(strings.TrimSpace(visible))
+	reasoning := reasoningField(msg.ReasoningContent)
 	if reasoning == "" {
-		reasoning = textField(msg.Reasoning)
+		reasoning = reasoningField(msg.Reasoning)
+	}
+	if reasoning == "" {
+		reasoning = strings.TrimSpace(embedded)
 	}
 	candidate := reasoning
 	if candidate == "" {
@@ -464,22 +498,11 @@ func decodeCompletion(raw []byte) (Response, error) {
 	return out, nil
 }
 
-func decodeContent(raw json.RawMessage) string {
-	s := decodeDelta(raw)
-	return strings.TrimSpace(s)
-}
-
 // decodeDelta はストリームの1差分。前後の空白や改行も本文なので、落とさない。
+// 配列の content は本文チャンクだけを返し、思考チャンクと生の JSON は出さない。
 func decodeDelta(raw json.RawMessage) string {
-	raw = bytes.TrimSpace(raw)
-	if len(raw) == 0 || string(raw) == "null" {
-		return ""
-	}
-	var s string
-	if err := json.Unmarshal(raw, &s); err == nil {
-		return s
-	}
-	return string(raw)
+	text, _ := splitContent(raw)
+	return text
 }
 
 func rawJSONObject(raw json.RawMessage) string {
@@ -685,7 +708,7 @@ func (c *Client) ListModels(ctx context.Context) ([]ModelInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	if resp.StatusCode == http.StatusNotFound {
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed || resp.StatusCode == http.StatusNotImplemented {
 		return nil, ErrNoModelList
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
@@ -784,7 +807,7 @@ func errorSnippet(raw []byte) string {
 
 func isBadRequest(err error) bool {
 	var status *StatusError
-	return errors.As(err, &status) && status.Code == 400
+	return errors.As(err, &status) && (status.Code == 400 || status.Code == 422)
 }
 
 func retryable(err error) bool {

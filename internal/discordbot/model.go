@@ -91,6 +91,8 @@ func (b *Bot) modelList(s *discordgo.Session, i *discordgo.InteractionCreate) {
 		msg := "一覧を取れなかった"
 		if errors.Is(err, llm.ErrNoModelList) {
 			msg = "この先はモデル一覧を返さない"
+		} else if llm.KindOf(err) == "利用上限" {
+			msg = "利用上限に達していて、一覧を取れなかった"
 		}
 		b.followup(s, i, msg)
 		return

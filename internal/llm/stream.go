@@ -81,11 +81,14 @@ func (c *Client) collectStream(ctx context.Context, body io.ReadCloser) (Respons
 		if choice.FinishReason != "" {
 			finish = choice.FinishReason
 		}
-		content.WriteString(decodeDelta(choice.Delta.Content))
-		if bit := textField(choice.Delta.ReasoningContent); bit != "" {
+		visible, embedded := splitContent(choice.Delta.Content)
+		content.WriteString(visible)
+		if bit := reasoningField(choice.Delta.ReasoningContent); bit != "" {
 			reasoning.WriteString(bit)
-		} else if bit := textField(choice.Delta.Reasoning); bit != "" {
+		} else if bit := reasoningField(choice.Delta.Reasoning); bit != "" {
 			reasoning.WriteString(bit)
+		} else if embedded != "" {
+			reasoning.WriteString(embedded)
 		}
 		for _, call := range choice.Delta.ToolCalls {
 			got := calls[call.Index]
