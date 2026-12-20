@@ -36,9 +36,9 @@
 | 変数 | 必須 | 説明 |
 | --- | --- | --- |
 | `DISCORD_TOKEN` | はい | Bot トークン |
-| `OPENCODE_API_KEY` | はい | OpenCode Go のキー |
-| `OPENCODE_BASE_URL` | いいえ | 既定 `https://opencode.ai/inference/go/openai/v1` |
-| `OPENCODE_MODEL` | いいえ | 返答とツールの既定 `deepseek-v4.1-flash`。`/model` で上書きできる |
+| `OPENCODE_API_KEY` | はい | OpenCode Go、または接続先の OpenAI 互換 API のキー |
+| `OPENCODE_BASE_URL` | いいえ | 既定 `https://opencode.ai/inference/go/openai/v1`。Mistral なら `https://api.mistral.ai/v1` か `https://api.mistral.ai/openai/v1` |
+| `OPENCODE_MODEL` | いいえ | 返答とツールの既定 `deepseek-v4.1-flash`。Mistral の DeepSeek なら `deepseek-v4-1-flash-1017`。`/model` で上書きできる |
 | `LUNARIA_ROUTER_MODEL` | いいえ | 振り分け・窓・割り込み。既定 `deepseek-v4.1-flash`。`hy4-flash-free` は OpenCode Go に無く、保存済みでも起動時に既定へ寄せる。`/model set` の「振り分け」 |
 | `LUNARIA_EFFORT_ROUTER` | いいえ | その役割の強さ。既定 `none`。`hy4-flash-free` は `none` か `high` |
 | `LUNARIA_ROUTER_FALLBACK_MODEL` | いいえ | 振り分け・窓・要約・割り込みが失敗したときの1回。既定 `deepseek-v4.1-flash` |
@@ -51,7 +51,7 @@
 | `LUNARIA_EFFORT_REPLY` | いいえ | 本文。既定 `medium` |
 | `LUNARIA_EFFORT_TOOLS` | いいえ | ツールループ。既定 `medium` |
 | `LUNARIA_EFFORT_MEMORY` | いいえ | 夜間バッチ。既定 `low`。モデルは返答と同じ |
-| `OPENCODE_USAGE_URL` | いいえ | 既定 `https://opencode.ai/inference/go/v1/usage` |
+| `OPENCODE_USAGE_URL` | いいえ | 既定 `https://opencode.ai/inference/go/v1/usage`。空にすると利用量の照会をしない。Mistral など OpenCode 以外では空にする |
 | `OPENCODE_FALLBACK_MODEL` | いいえ | 429 や 5xx の再試行先。空なら同じモデルをもう一度 |
 | `OPENCODE_FALLBACK_BASE_URL` | いいえ | 代替の OpenAI 互換 URL。空なら同じホスト |
 | `OPENCODE_FALLBACK_API_KEY` | いいえ | 空なら `OPENCODE_API_KEY` |
@@ -95,7 +95,9 @@
 
 OpenCode コンソールの **Extra Usage はオフ**にする。枠を超えた分を残高へ回すスイッチは、このボットからは付けない。
 
-`OPENCODE_REASONING` はもう使わない。強さは役割ごとの `LUNARIA_EFFORT_*`。モデルが受けない値は、近い受けられる値へ寄せてログする。一覧 API が `reasoning_options` を返さないときは、`hy4-flash-free`（none/high）、`glm-5.3-flash`（low/high/max）、`deepseek-v4.1-flash`（none/low/medium/high/max）の表を使い、それ以外はそのまま送る。`/model show` は寄せたあとの値を出す。振り分け役は窓の開始番号、調べものへの分岐、割り込みの判断で共有する。
+`OPENCODE_REASONING` はもう使わない。強さは役割ごとの `LUNARIA_EFFORT_*`。モデルが受けない値は、近い受けられる値へ寄せてログする。一覧 API が `reasoning_options` を返さないときは、`hy4-flash-free`（none/high）、`glm-5.3-flash`（low/high/max）、`deepseek-v4.1-flash`（none/low/medium/high/max）、`deepseek-v4-1-flash-1017`（none/low/high/max）の表を使い、それ以外はそのまま送る。`/model show` は寄せたあとの値を出す。振り分け役は窓の開始番号、調べものへの分岐、割り込みの判断で共有する。
+
+Mistral を使うときは `OPENCODE_API_KEY` に Mistral のキー、`OPENCODE_BASE_URL` に `https://api.mistral.ai/v1` か `https://api.mistral.ai/openai/v1`、`OPENCODE_MODEL` と `LUNARIA_ROUTER_MODEL` に `deepseek-v4-1-flash-1017` を置く。`OPENCODE_USAGE_URL` は空にする。接続先が Mistral のときは `stream_options` を送らず、ツール往復の思考は `reasoning_content` ではなく thinking チャンクで返す。配列の `content` からは本文だけを取り、思考は Discord に出さない。`GET /models` が無いときは `/model list` がその旨を返し、HTTP 402 は利用上限として扱う。
 
 管理者は `/model show` で役割ごとのモデルと強さ、`/model list` で `GET /models` の一覧（約10分キャッシュ、補完にも使う）、`/model set` で切り替える。保存前に短い試し呼び出しをし、失敗したら元のまま。Supabase があれば `companion_settings` に残す。無ければプロセスの中だけで、再起動で環境変数に戻る。`/status set` と `/status clear` も同じ表の `status` キーに残す。新しいマイグレーションは要らない。
 

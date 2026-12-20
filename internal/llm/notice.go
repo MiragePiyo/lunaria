@@ -135,6 +135,8 @@ func KindOf(err error) string {
 		switch {
 		case status.Code == 401 || status.Code == 403:
 			return "認証エラー"
+		case status.Code == 402:
+			return "利用上限"
 		case status.Code == 408 || status.Code == 504:
 			return "タイムアウト"
 		case status.Code == 429:

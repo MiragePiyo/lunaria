@@ -106,7 +106,7 @@ func Load() (Config, error) {
 		RouterFallbackModel: getenv("LUNARIA_ROUTER_FALLBACK_MODEL", "deepseek-v4.1-flash"),
 		FallbackBaseURL:     os.Getenv("OPENCODE_FALLBACK_BASE_URL"),
 		FallbackModel:       os.Getenv("OPENCODE_FALLBACK_MODEL"),
-		UsageURL:            getenv("OPENCODE_USAGE_URL", "https://opencode.ai/inference/go/v1/usage"),
+		UsageURL:            usageURLFromEnv(),
 		UserAgent:           getenv("LUNARIA_USER_AGENT", "lunaria-bot/1.0"),
 		MaxTokens:           getenvInt("LUNARIA_MAX_TOKENS", 16000),
 		LongTimeout:         time.Duration(getenvInt("LUNARIA_LONG_TIMEOUT_SECONDS", 180)) * time.Second,
@@ -241,7 +241,57 @@ func Load() (Config, error) {
 	if !c.Tools {
 		c.Router = false
 	}
+	c.UsageURL = usageURLForHost(c.OpenCodeBaseURL, c.UsageURL)
 	return c, nil
+}
+
+const defaultUsageURL = "https://opencode.ai/inference/go/v1/usage"
+
+// usageURLFromEnv keeps an explicit empty OPENCODE_USAGE_URL empty so the
+// usage lookup can be turned off. An unset variable still uses the OpenCode
+// Go default.
+func usageURLFromEnv() string {
+	v, ok := os.LookupEnv("OPENCODE_USAGE_URL")
+	if !ok {
+		return defaultUsageURL
+	}
+	return strings.TrimSpace(v)
+}
+
+func usageURLForHost(baseURL, usageURL string) string {
+	usageURL = strings.TrimSpace(usageURL)
+	if usageURL == "" {
+		return ""
+	}
+	if mistralHost(baseURL) && openCodeUsageHost(usageURL) {
+		return ""
+	}
+	return usageURL
+}
+
+func mistralHost(baseURL string) bool {
+	return hostHasSuffix(baseURL, "mistral.ai")
+}
+
+func openCodeUsageHost(usageURL string) bool {
+	return hostHasSuffix(usageURL, "opencode.ai")
+}
+
+func hostHasSuffix(raw, suffix string) bool {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return false
+	}
+	host := raw
+	if i := strings.Index(raw, "://"); i >= 0 {
+		host = raw[i+3:]
+	}
+	if i := strings.IndexAny(host, "/:"); i >= 0 {
+		host = host[:i]
+	}
+	host = strings.ToLower(host)
+	suffix = strings.ToLower(suffix)
+	return host == suffix || strings.HasSuffix(host, "."+suffix)
 }
 
 func clamp(v, lo, hi int) int {

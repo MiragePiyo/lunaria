@@ -105,7 +105,7 @@ func main() {
 	if cfg.LegacyReasoning != "" {
 		slog.Warn("OPENCODE_REASONING は使わない。LUNARIA_EFFORT_* を見てください", "value", cfg.LegacyReasoning)
 	}
-	gate := &llm.UsageGate{URL: cfg.UsageURL, APIKey: cfg.OpenCodeAPIKey, UserAgent: cfg.UserAgent}
+	gate := &llm.UsageGate{URL: llm.UsageURLFor(cfg.OpenCodeBaseURL, cfg.UsageURL), APIKey: cfg.OpenCodeAPIKey, UserAgent: cfg.UserAgent}
 
 	pipe := &pipeline.Pipeline{
 		Opt: pipeline.Options{

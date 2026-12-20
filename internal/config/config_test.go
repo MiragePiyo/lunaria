@@ -128,6 +128,32 @@ func TestDecisionMode(t *testing.T) {
 	}
 }
 
+func TestUsageURLEmptyAndMistral(t *testing.T) {
+	t.Setenv("DISCORD_TOKEN", "t")
+	t.Setenv("OPENCODE_API_KEY", "k")
+	t.Setenv("OPENCODE_USAGE_URL", "")
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.UsageURL != "" {
+		t.Fatalf("empty usage url kept default: %q", c.UsageURL)
+	}
+	t.Setenv("OPENCODE_BASE_URL", "https://api.mistral.ai/v1")
+	t.Setenv("OPENCODE_MODEL", "deepseek-v4-1-flash-1017")
+	t.Setenv("OPENCODE_USAGE_URL", "https://opencode.ai/inference/go/v1/usage")
+	c, err = Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.UsageURL != "" {
+		t.Fatalf("mistral kept opencode usage url: %q", c.UsageURL)
+	}
+	if c.OpenCodeBaseURL != "https://api.mistral.ai/v1" || c.Model != "deepseek-v4-1-flash-1017" {
+		t.Fatalf("base %s model %s", c.OpenCodeBaseURL, c.Model)
+	}
+}
+
 func TestEffortEnv(t *testing.T) {
 	t.Setenv("DISCORD_TOKEN", "t")
 	t.Setenv("OPENCODE_API_KEY", "k")
