@@ -109,8 +109,11 @@ func TestContinuationWindowOpenAndClose(t *testing.T) {
 	if got := g.Classify(msg("万里の長城って誰が作ったの？", "u", now.Add(time.Minute))); got.Kind != KindContinuation {
 		t.Fatalf("follow-up %s", got.Kind)
 	}
-	if got := g.Classify(msg("私も気になる", "other", now.Add(time.Minute))); got.Kind != KindIgnore {
-		t.Fatalf("other user %s", got.Kind)
+	if got := g.Classify(msg("私も気になる", "other", now.Add(30*time.Second))); got.Kind != KindContinuation || got.Reason != "channel window" {
+		t.Fatalf("other user inside channel window %s %s", got.Kind, got.Reason)
+	}
+	if got := g.Classify(msg("私も気になる", "other", now.Add(2*time.Minute))); got.Kind != KindIgnore {
+		t.Fatalf("other user after channel window %s", got.Kind)
 	}
 	aside := msg("それはそう", "u", now.Add(2*time.Minute))
 	aside.ReplyToAuthorID = "other"
@@ -139,6 +142,52 @@ func TestContinuationWindowOpenAndClose(t *testing.T) {
 	}
 	if got := g.Classify(msg("続き", "u", now.Add(3*time.Minute))); got.Kind != KindIgnore || got.Reason != "outside window" {
 		t.Fatalf("expired %s %s", got.Kind, got.Reason)
+	}
+}
+
+func TestChannelContinuationAndRejectBurst(t *testing.T) {
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	g := New(Config{
+		Allowed:         map[string]struct{}{"c": {}},
+		Window:          3 * time.Minute,
+		ChannelWindow:   90 * time.Second,
+		CapWindow:       10 * time.Minute,
+		ChannelCap:      20,
+		UserCap:         20,
+		MentionCooldown: 15 * time.Minute,
+		Now:             func() time.Time { return now },
+	})
+	g.NoteReply("c", "u")
+	if got := g.Classify(msg("それどういう意味？", "other", now.Add(20*time.Second))); got.Kind != KindContinuation || got.Reason != "channel window" {
+		t.Fatalf("channel follow-up %s %s", got.Kind, got.Reason)
+	}
+	g.NoteReject("c", "other")
+	if got := g.Classify(msg("いや、今の冗談の続き", "other", now.Add(25*time.Second))); got.Kind != KindContinuation {
+		t.Fatalf("second burst message should still reach the classifier %s %s", got.Kind, got.Reason)
+	}
+	g.NoteReject("c", "other")
+	if got := g.Classify(msg("まだいる？", "other", now.Add(30*time.Second))); got.Kind != KindIgnore {
+		t.Fatalf("second consecutive reject should close %s %s", got.Kind, got.Reason)
+	}
+	if got := g.Classify(msg("本人の続き", "u", now.Add(40*time.Second))); got.Kind != KindContinuation || got.Reason != "window" {
+		t.Fatalf("author window stays open %s %s", got.Kind, got.Reason)
+	}
+
+	g.NoteReply("c", "u")
+	g.NoteReject("c", "u")
+	g.NoteAccept("c", "u")
+	g.NoteReject("c", "u")
+	if got := g.Classify(msg("分割した2通目", "u", now.Add(50*time.Second))); got.Kind != KindContinuation {
+		t.Fatalf("accept should reset reject count %s", got.Kind)
+	}
+
+	g.NoteReply("c", "u")
+	g.Close("c", "u")
+	if got := g.Classify(msg("閉じたあとの本人", "u", now.Add(10*time.Second))); got.Kind != KindIgnore {
+		t.Fatalf("closed author should not re-enter through the channel window %s", got.Kind)
+	}
+	if got := g.Classify(msg("別の人の直後", "guest", now.Add(10*time.Second))); got.Kind != KindContinuation || got.Reason != "channel window" {
+		t.Fatalf("channel window remains for others %s %s", got.Kind, got.Reason)
 	}
 }
 

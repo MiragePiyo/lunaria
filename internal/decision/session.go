@@ -60,7 +60,7 @@ func (s *Service) Start(ctx context.Context, in Input) *Hint {
 	}
 	min := s.Min
 	if min <= 0 {
-		min = 0.8
+		min = 0.7
 	}
 	h := &Hint{
 		mode: mode,
@@ -98,7 +98,7 @@ func (s *Service) Start(ctx context.Context, in Input) *Hint {
 // NewReady is a finished hint for tests. It does not call the network.
 func NewReady(mode string, in Input, res Result, err error, min float64) *Hint {
 	if min <= 0 {
-		min = 0.8
+		min = 0.7
 	}
 	h := &Hint{
 		mode:  mode,
