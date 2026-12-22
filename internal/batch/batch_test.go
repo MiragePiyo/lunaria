@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/MiragePiyo/lunaria/internal/llm"
+	"github.com/MiragePiyo/lunaria/internal/relationship"
 )
 
 func TestApplyNotesKeepMergeDiscardAndCap(t *testing.T) {
@@ -75,11 +76,15 @@ func (f *fakeSource) Messages(_ context.Context, channelID string, _, _ time.Tim
 }
 
 type fakeMem struct {
-	ran      map[string]bool
-	summary  map[string]string
-	notes    map[string][]string
-	usage    int
-	lastKind string
+	ran         map[string]bool
+	summary     map[string]string
+	notes       map[string][]string
+	relations   map[string]relationship.Scores
+	events      map[string][]relationship.Event
+	impressions map[string]string
+	usage       int
+	lastKind    string
+	saveImpErr  error
 }
 
 func (m *fakeMem) key(kind, channelID, memberID string, day time.Time) string {
@@ -118,16 +123,49 @@ func (m *fakeMem) LogUsage(_ context.Context, kind, _, _ string, _ llm.Usage, _ 
 	m.lastKind = kind
 	return nil
 }
+func (m *fakeMem) LoadRelations(_ context.Context, ids []string) (map[string]relationship.Scores, error) {
+	out := map[string]relationship.Scores{}
+	for _, id := range ids {
+		if s, ok := m.relations[id]; ok {
+			out[id] = s
+		}
+	}
+	return out, nil
+}
+func (m *fakeMem) ListRelationEvents(_ context.Context, discordID string, _ int) ([]relationship.Event, error) {
+	return m.events[discordID], nil
+}
+func (m *fakeMem) SaveImpression(_ context.Context, discordID, _ string, impression string) error {
+	if m.saveImpErr != nil {
+		return m.saveImpErr
+	}
+	if m.impressions == nil {
+		m.impressions = map[string]string{}
+	}
+	m.impressions[discordID] = impression
+	if m.relations == nil {
+		m.relations = map[string]relationship.Scores{}
+	}
+	cur := m.relations[discordID]
+	cur.Impression = impression
+	m.relations[discordID] = cur
+	return nil
+}
 
 type fakeLLM struct {
-	calls int
-	notes llm.Request
+	calls      int
+	notes      llm.Request
+	impression llm.Request
 }
 
 func (f *fakeLLM) Complete(_ context.Context, req llm.Request) (llm.Response, error) {
 	f.calls++
 	if req.Kind == "memory_notes" {
 		f.notes = req
+	}
+	if req.Kind == "memory_impression" {
+		f.impression = req
+		return llm.Response{Content: `{"impression":"長城の話で頼ってくる。少し呆れつつも相手をするのは嫌いではない"}`, Model: req.Model, Usage: llm.Usage{PromptTokens: 11, CompletionTokens: 8}}, nil
 	}
 	if strings.Contains(req.Kind, "summary") || req.SchemaName == "memory_summary" {
 		return llm.Response{Content: `{"summary":"万里の長城の話をした"}`, Model: req.Model, Usage: llm.Usage{PromptTokens: 10, CompletionTokens: 4}}, nil
@@ -138,7 +176,11 @@ func (f *fakeLLM) Complete(_ context.Context, req llm.Request) (llm.Response, er
 func TestBatchSkipsEmptyAndIsIdempotent(t *testing.T) {
 	day := time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC)
 	src := &fakeSource{channels: []string{"quiet", "c"}}
-	mem := &fakeMem{notes: map[string][]string{"u": {"古い冗談"}}}
+	mem := &fakeMem{
+		notes:     map[string][]string{"u": {"古い冗談"}},
+		relations: map[string]relationship.Scores{"u": {Affinity: 12, Trust: 20, Impression: "前の印象"}},
+		events:    map[string][]relationship.Event{"u": {{Reason: "長城の質問", Trust: 1}}},
+	}
 	llm := &fakeLLM{}
 	r := &Runner{
 		Source: src, Memory: mem, LLM: llm,
@@ -153,8 +195,17 @@ func TestBatchSkipsEmptyAndIsIdempotent(t *testing.T) {
 	if err := r.Run(context.Background(), day); err != nil {
 		t.Fatal(err)
 	}
-	if llm.calls != 2 {
+	if llm.calls != 3 {
 		t.Fatalf("calls %d", llm.calls)
+	}
+	if llm.impression.Session != "ses_impression_u" || llm.impression.Kind != "memory_impression" {
+		t.Fatalf("impression request %#v", llm.impression)
+	}
+	if !strings.Contains(llm.impression.Messages[1].Content, "前の印象") || !strings.Contains(llm.impression.Messages[1].Content, "長城の質問") {
+		t.Fatalf("impression prompt missing context:\n%s", llm.impression.Messages[1].Content)
+	}
+	if mem.impressions["u"] != "長城の話で頼ってくる。少し呆れつつも相手をするのは嫌いではない" {
+		t.Fatalf("impression %#v", mem.impressions)
 	}
 	if llm.notes.Session != "ses_notes_u" {
 		t.Fatalf("notes session %q", llm.notes.Session)
@@ -175,7 +226,7 @@ func TestBatchSkipsEmptyAndIsIdempotent(t *testing.T) {
 	if len(got) != 2 || got[0] != "歴史が好き" || got[1] != "長城に詳しい" {
 		t.Fatalf("notes %#v", got)
 	}
-	if mem.usage != 2 || (mem.lastKind != "memory_notes" && mem.lastKind != "memory_summary") {
+	if mem.usage != 3 || (mem.lastKind != "memory_impression" && mem.lastKind != "memory_notes" && mem.lastKind != "memory_summary") {
 		t.Fatalf("usage %d %s", mem.usage, mem.lastKind)
 	}
 	if !mem.ran["summary|quiet||2026-11-28"] {
@@ -264,6 +315,9 @@ func (f *cutLLM) Complete(_ context.Context, req llm.Request) (llm.Response, err
 	if strings.Contains(req.Kind, "summary") {
 		return llm.Response{Content: `{"summary":"集合の話"}`, Model: req.Model}, nil
 	}
+	if req.Kind == "memory_impression" {
+		return llm.Response{Content: `{"impression":"集合の連絡をきちんとする"}`, Model: req.Model}, nil
+	}
 	f.notes = append(f.notes, req)
 	if len(f.notes) == 1 || f.fail {
 		return llm.Response{Content: `{"notes":[{"action":"keep","body":"途中`, FinishReason: "length"}, nil
@@ -323,5 +377,101 @@ func (f *statusLLM) Complete(_ context.Context, req llm.Request) (llm.Response, 
 	if f.code != 200 {
 		return llm.Response{}, &llm.StatusError{Code: f.code}
 	}
+	if req.Kind == "memory_impression" {
+		return llm.Response{Content: `{"impression":"集合の連絡をきちんとする"}`, Model: req.Model}, nil
+	}
 	return llm.Response{Content: `{"notes":[{"action":"keep","body":"歴史が好き"}]}`, Model: req.Model}, nil
 }
+
+type impressionLLM struct {
+	body  string
+	fail  bool
+	calls int
+}
+
+func (f *impressionLLM) Complete(_ context.Context, req llm.Request) (llm.Response, error) {
+	f.calls++
+	if strings.Contains(req.Kind, "summary") {
+		return llm.Response{Content: `{"summary":"集合の話"}`, Model: req.Model}, nil
+	}
+	if req.Kind == "memory_impression" {
+		if f.fail {
+			return llm.Response{}, &llm.StatusError{Code: 503}
+		}
+		return llm.Response{Content: f.body, Model: req.Model}, nil
+	}
+	return llm.Response{Content: `{"notes":[{"action":"keep","body":"歴史が好き"}]}`, Model: req.Model}, nil
+}
+
+func TestImpressionFailureDoesNotAbortNotes(t *testing.T) {
+	day := time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC)
+	src := &fakeSource{channels: []string{"c"}, msgs: map[string][]Message{
+		"c": {{AuthorID: "u", AuthorName: "花子", Text: "明日の集合は21時", At: day.Add(time.Hour)}},
+	}}
+	mem := &fakeMem{relations: map[string]relationship.Scores{"u": {Impression: "前から残っている印象"}}}
+	model := &impressionLLM{fail: true}
+	r := &Runner{Source: src, Memory: mem, LLM: model, Effort: "low"}
+	if err := r.Run(context.Background(), day); err != nil {
+		t.Fatal(err)
+	}
+	if len(mem.notes["u"]) != 1 || mem.notes["u"][0] != "歴史が好き" {
+		t.Fatalf("notes %#v", mem.notes["u"])
+	}
+	if !mem.ran["member_notes||u|2026-11-28"] {
+		t.Fatal("notes were not marked after impression failure")
+	}
+	if mem.impressions["u"] != "" {
+		t.Fatalf("failed impression was stored %#v", mem.impressions)
+	}
+	if mem.relations["u"].Impression != "前から残っている印象" {
+		t.Fatalf("existing impression overwritten %#v", mem.relations["u"])
+	}
+}
+
+func TestEmptyImpressionDoesNotOverwrite(t *testing.T) {
+	day := time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC)
+	src := &fakeSource{channels: []string{"c"}, msgs: map[string][]Message{
+		"c": {{AuthorID: "u", AuthorName: "花子", Text: "明日の集合は21時", At: day.Add(time.Hour)}},
+	}}
+	mem := &fakeMem{relations: map[string]relationship.Scores{"u": {Impression: "前から残っている印象"}}}
+	model := &impressionLLM{body: `{"impression":"   "}`}
+	r := &Runner{Source: src, Memory: mem, LLM: model, Effort: "low"}
+	if err := r.Run(context.Background(), day); err != nil {
+		t.Fatal(err)
+	}
+	if mem.impressions["u"] != "" {
+		t.Fatalf("empty impression stored %#v", mem.impressions)
+	}
+	if mem.relations["u"].Impression != "前から残っている印象" {
+		t.Fatalf("existing impression overwritten %#v", mem.relations["u"])
+	}
+	if !mem.ran["member_notes||u|2026-11-28"] {
+		t.Fatal("notes were not marked")
+	}
+}
+
+func TestImpressionSaveFailureKeepsNotes(t *testing.T) {
+	day := time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC)
+	src := &fakeSource{channels: []string{"c"}, msgs: map[string][]Message{
+		"c": {{AuthorID: "u", AuthorName: "花子", Text: "明日の集合は21時", At: day.Add(time.Hour)}},
+	}}
+	mem := &fakeMem{
+		relations:  map[string]relationship.Scores{"u": {Impression: "前から残っている印象"}},
+		saveImpErr: errString("write failed"),
+	}
+	model := &impressionLLM{body: `{"impression":"集合の連絡をきちんとする。頼りになる"}`}
+	r := &Runner{Source: src, Memory: mem, LLM: model, Effort: "low"}
+	if err := r.Run(context.Background(), day); err != nil {
+		t.Fatal(err)
+	}
+	if mem.relations["u"].Impression != "前から残っている印象" {
+		t.Fatalf("existing impression overwritten %#v", mem.relations["u"])
+	}
+	if !mem.ran["member_notes||u|2026-11-28"] || len(mem.notes["u"]) != 1 {
+		t.Fatalf("notes lost %#v %#v", mem.notes, mem.ran)
+	}
+}
+
+type errString string
+
+func (e errString) Error() string { return string(e) }

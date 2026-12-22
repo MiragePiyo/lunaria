@@ -54,6 +54,9 @@ func TestAssembleStablePrefixOrder(t *testing.T) {
 	if !strings.Contains(got.User, "一人称はあたし") || !strings.Contains(got.User, "何かお手伝いできることはありますか") || !strings.Contains(got.User, "〜んです？") {
 		t.Fatalf("reminder missing:\n%s", got.User)
 	}
+	if !strings.Contains(got.User, "嫌いな人はいません") || !strings.Contains(got.User, "半角スペースで文をつながない") {
+		t.Fatalf("voice reminder missing comparative or period guidance:\n%s", got.User)
+	}
 	if strings.Contains(got.User, "text はルナリア") || strings.Contains(got.User, "JSON の断片は text") {
 		t.Fatalf("voice reminder still talks about a text field:\n%s", got.User)
 	}

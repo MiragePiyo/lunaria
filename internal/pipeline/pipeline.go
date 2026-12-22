@@ -64,6 +64,7 @@ type Memory interface {
 	PromptContext(ctx context.Context, channelID string, now time.Time, focus []string) (lore, profiles, daily string, err error)
 	LogUsage(ctx context.Context, kind, channelID, model string, usage llm.Usage, latency time.Duration) error
 	LoadRelations(ctx context.Context, ids []string) (map[string]relationship.Scores, error)
+	ListKnownRelations(ctx context.Context) ([]relationship.Known, error)
 	RelationSpent(ctx context.Context, discordID string, since time.Time) (relationship.Spent, error)
 	SaveRelation(ctx context.Context, discordID, displayName string, before, after relationship.Scores, applied relationship.Delta, source string) error
 }
@@ -859,10 +860,102 @@ func (p *Pipeline) relationText(ctx context.Context, turn Turn, cut window.Resul
 			}
 		}
 	}
-	if other.ID == "" {
-		return relationship.Format(speaker)
+	text := relationship.Format(speaker)
+	if other.ID != "" {
+		text = relationship.Format(speaker, other)
 	}
-	return relationship.Format(speaker, other)
+	if extra := p.otherImpressions(ctx, turn, cut, speaker.ID, other.ID); extra != "" {
+		return text + "\n" + extra
+	}
+	return text
+}
+
+func (p *Pipeline) otherImpressions(ctx context.Context, turn Turn, cut window.Result, speakerID, addresseeID string) string {
+	if p.Memory == nil {
+		return ""
+	}
+	known, err := p.Memory.ListKnownRelations(ctx)
+	if err != nil {
+		slog.Warn("relationship list failed", "err", err)
+		known = nil
+	}
+	recent := recentKnown(turn, cut, speakerID, addresseeID)
+	known = p.mergeRecentRelations(ctx, recent, known)
+	skip := speakerID
+	picked := relationship.PickOthers(skip, recent, known, relationship.OtherCap)
+	if addresseeID != "" {
+		filtered := picked[:0]
+		for _, ppl := range picked {
+			if ppl.ID != addresseeID {
+				filtered = append(filtered, ppl)
+			}
+		}
+		picked = filtered
+	}
+	return relationship.FormatOthers(picked)
+}
+
+func (p *Pipeline) mergeRecentRelations(ctx context.Context, recent []relationship.Known, known []relationship.Known) []relationship.Known {
+	if p.Memory == nil || len(recent) == 0 {
+		return known
+	}
+	have := map[string]bool{}
+	for _, row := range known {
+		have[row.ID] = true
+	}
+	var missing []string
+	names := map[string]string{}
+	for _, row := range recent {
+		if row.ID == "" || have[row.ID] {
+			continue
+		}
+		missing = append(missing, row.ID)
+		names[row.ID] = row.Name
+	}
+	if len(missing) == 0 {
+		return known
+	}
+	loaded, err := p.Memory.LoadRelations(ctx, missing)
+	if err != nil {
+		slog.Warn("relationship read failed", "err", err)
+		return known
+	}
+	for _, id := range missing {
+		scores, ok := loaded[id]
+		if !ok {
+			continue
+		}
+		name := names[id]
+		if name == "" {
+			name = id
+		}
+		known = append(known, relationship.Known{ID: id, Name: name, Scores: scores})
+	}
+	return known
+}
+
+func recentKnown(turn Turn, cut window.Result, speakerID, addresseeID string) []relationship.Known {
+	seen := map[string]bool{}
+	if speakerID != "" {
+		seen[speakerID] = true
+	}
+	if addresseeID != "" {
+		seen[addresseeID] = true
+	}
+	if turn.BotID != "" {
+		seen[turn.BotID] = true
+	}
+	var out []relationship.Known
+	for i := len(cut.Ordered) - 1; i >= 0; i-- {
+		m := cut.Ordered[i]
+		if m.AuthorID == "" || seen[m.AuthorID] {
+			continue
+		}
+		seen[m.AuthorID] = true
+		name := strings.TrimSpace(m.AuthorName)
+		out = append(out, relationship.Known{ID: m.AuthorID, Name: name})
+	}
+	return out
 }
 
 func (p *Pipeline) noteRelation(ctx context.Context, turn Turn, reply schema.Reply) {

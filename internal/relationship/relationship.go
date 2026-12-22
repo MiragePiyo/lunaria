@@ -303,3 +303,130 @@ func orNone(s string) string {
 	}
 	return s
 }
+
+const (
+	// OtherCap is how many other members the comparative memo may list.
+	OtherCap             = 15
+	otherImpressionRunes = 80
+	otherBlockRunes      = 1400
+)
+
+// Tendency is a qualitative reading of the scores. It never includes numbers
+// or the internal stage names.
+func Tendency(s Scores) string {
+	switch Derive(s) {
+	case TierDearest, TierClose:
+		return "近い"
+	case TierWary:
+		if s.Exasperation >= 55 {
+			return "少し呆れている"
+		}
+		return "警戒している"
+	case TierAverse:
+		return "距離がある"
+	default:
+		return "ふつう"
+	}
+}
+
+// Known is one other member who already has a relationship row.
+type Known struct {
+	ID     string
+	Name   string
+	Scores Scores
+}
+
+// Event is one stored score change. The nightly impression writer reads it.
+type Event struct {
+	Reason       string
+	Affinity     int
+	Trust        int
+	Exasperation int
+	Aversion     int
+}
+
+// PickOthers chooses a compact set of other members for comparative questions.
+// Recent channel speakers come first, then known members with a stored
+// impression or a non-neutral reading. The current speaker is left out.
+func PickOthers(speakerID string, recent []Known, known []Known, cap int) []Known {
+	if cap <= 0 {
+		cap = OtherCap
+	}
+	byID := map[string]Known{}
+	for _, p := range known {
+		if p.ID == "" {
+			continue
+		}
+		byID[p.ID] = p
+	}
+	seen := map[string]bool{}
+	if speakerID != "" {
+		seen[speakerID] = true
+	}
+	var out []Known
+	fill := func(p Known) Known {
+		if stored, ok := byID[p.ID]; ok {
+			if strings.TrimSpace(p.Name) == "" {
+				p.Name = stored.Name
+			}
+			p.Scores = stored.Scores
+		}
+		return p
+	}
+	for _, p := range recent {
+		if len(out) >= cap {
+			return out
+		}
+		if p.ID == "" || seen[p.ID] {
+			continue
+		}
+		if _, ok := byID[p.ID]; !ok {
+			continue
+		}
+		seen[p.ID] = true
+		out = append(out, fill(p))
+	}
+	for _, p := range known {
+		if len(out) >= cap {
+			return out
+		}
+		if p.ID == "" || seen[p.ID] {
+			continue
+		}
+		if strings.TrimSpace(p.Scores.Impression) == "" && Derive(p.Scores) == TierNormal {
+			continue
+		}
+		seen[p.ID] = true
+		out = append(out, p)
+	}
+	return out
+}
+
+// FormatOthers renders a compact internal memo of other members.
+// Numbers and internal stage names are omitted.
+func FormatOthers(people []Known) string {
+	if len(people) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("ほかのメンバー。内部メモ。数値も段階の名前も台詞に写さない。比較や軽い不満を聞かれたときの材料にする。\n")
+	for _, p := range people {
+		name := strings.TrimSpace(p.Name)
+		if name == "" {
+			name = "誰か"
+		}
+		fmt.Fprintf(&b, "- %s: %s。%s\n", name, Tendency(p.Scores), clipRunes(orNone(p.Scores.Impression), otherImpressionRunes))
+		if utf8.RuneCountInString(b.String()) >= otherBlockRunes {
+			break
+		}
+	}
+	return strings.TrimSpace(clipRunes(b.String(), otherBlockRunes))
+}
+
+func clipRunes(s string, max int) string {
+	s = strings.TrimSpace(s)
+	if max <= 0 || utf8.RuneCountInString(s) <= max {
+		return s
+	}
+	return string([]rune(s)[:max])
+}

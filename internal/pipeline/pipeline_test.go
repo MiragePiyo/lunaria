@@ -146,7 +146,7 @@ func TestReplyIndexBecomesDiscordReply(t *testing.T) {
 	if !strings.Contains(sink.texts[0], "19時です") || strings.Contains(sink.texts[0], "。") {
 		t.Fatalf("text %q", sink.texts[0])
 	}
-	if !strings.Contains(system, "## 人格") || !strings.Contains(system, "ルナリア") || !strings.Contains(system, "文末に句点") {
+	if !strings.Contains(system, "## 人格") || !strings.Contains(system, "ルナリア") || !strings.Contains(system, "行末の句点") {
 		t.Fatalf("prefix missing persona or style:\n%s", system)
 	}
 	user := ""
@@ -342,6 +342,9 @@ func (m relMem) LoadRelations(_ context.Context, ids []string) (map[string]relat
 		}
 	}
 	return out, nil
+}
+func (relMem) ListKnownRelations(context.Context) ([]relationship.Known, error) {
+	return nil, nil
 }
 func (relMem) RelationSpent(context.Context, string, time.Time) (relationship.Spent, error) {
 	return relationship.Spent{}, nil
@@ -596,6 +599,9 @@ func (m *recordingMem) LoadRelations(_ context.Context, ids []string) (map[strin
 		}
 	}
 	return out, nil
+}
+func (m *recordingMem) ListKnownRelations(context.Context) ([]relationship.Known, error) {
+	return nil, nil
 }
 func (m *recordingMem) RelationSpent(context.Context, string, time.Time) (relationship.Spent, error) {
 	return m.spent, nil
@@ -853,6 +859,9 @@ func (m *focusMem) LogUsage(context.Context, string, string, string, llm.Usage, 
 }
 func (m *focusMem) LoadRelations(context.Context, []string) (map[string]relationship.Scores, error) {
 	return map[string]relationship.Scores{}, nil
+}
+func (m *focusMem) ListKnownRelations(context.Context) ([]relationship.Known, error) {
+	return nil, nil
 }
 func (m *focusMem) RelationSpent(context.Context, string, time.Time) (relationship.Spent, error) {
 	return relationship.Spent{}, nil
@@ -1394,6 +1403,97 @@ func TestDrawingStaysOnHTMLPath(t *testing.T) {
 	if len(sink.files) != 1 || sink.files[0][0].Name != "image.png" {
 		t.Fatalf("%#v", namesOf(sink))
 	}
+}
+
+func TestReplyPromptIncludesOtherMemberImpressions(t *testing.T) {
+	sink := &memSink{}
+	var user string
+	mem := &compareMem{
+		scores: map[string]relationship.Scores{
+			"u2": {Affinity: 10, Trust: 10, Impression: "発言者の印象"},
+		},
+		known: []relationship.Known{
+			{ID: "u2", Name: "太郎", Scores: relationship.Scores{Affinity: 10, Trust: 10, Impression: "発言者の印象"}},
+			{ID: "u1", Name: "花子", Scores: relationship.Scores{Affinity: 47, Trust: 80, Impression: "からかってくる"}},
+			{ID: "u3", Name: "次郎", Scores: relationship.Scores{Exasperation: 61, Impression: "頼みごとが多い"}},
+		},
+	}
+	p := &Pipeline{
+		Opt:    Options{Prompts: testPrompts(t), WindowLLM: false, Router: false},
+		Memory: mem,
+		LLM: &scriptLLM{fn: func(req llm.Request) (llm.Response, error) {
+			if req.Kind == "reply" {
+				user = userText(req)
+			}
+			return llm.Response{Content: "見ておく\n\n<<<meta>>>\n{\"mode\":\"reply\",\"reply_to_index\":1}"}, nil
+		}},
+		Sink: sink,
+	}
+	hist := []window.Message{
+		{ID: "m1", AuthorID: "u1", AuthorName: "花子", Text: "またからかうよ", At: time.Date(2026, 11, 29, 14, 0, 0, 0, time.UTC)},
+		{ID: "m2", AuthorID: "u2", AuthorName: "太郎", Text: "<@bot> 誰がいちばん面倒？", At: time.Date(2026, 11, 29, 14, 5, 0, 0, time.UTC)},
+	}
+	if err := p.Respond(context.Background(), Turn{
+		ChannelID: "c", AuthorID: "u2", AuthorName: "太郎", MessageID: "m2", BotID: "bot",
+		Content: "誰がいちばん面倒？", History: hist,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(user, "発言者 太郎") || !strings.Contains(user, "ほかのメンバー") {
+		t.Fatalf("comparative memo missing:\n%s", user)
+	}
+	if !strings.Contains(user, "花子") || !strings.Contains(user, "からかってくる") {
+		t.Fatalf("recent member impression missing:\n%s", user)
+	}
+	if !strings.Contains(user, "次郎") || !strings.Contains(user, "頼みごとが多い") {
+		t.Fatalf("known member impression missing:\n%s", user)
+	}
+	others := user[strings.Index(user, "ほかのメンバー"):]
+	if strings.Contains(others, "発言者の印象") || strings.Contains(others, "- 太郎:") {
+		t.Fatalf("speaker repeated in other-members block:\n%s", others)
+	}
+	for _, leak := range []string{"47", "80", "61"} {
+		if strings.Contains(others, leak) {
+			t.Fatalf("score %s leaked:\n%s", leak, others)
+		}
+	}
+}
+
+type compareMem struct {
+	scores map[string]relationship.Scores
+	known  []relationship.Known
+}
+
+func (m *compareMem) PromptContext(context.Context, string, time.Time, []string) (string, string, string, error) {
+	return "", "", "", nil
+}
+func (m *compareMem) LogUsage(context.Context, string, string, string, llm.Usage, time.Duration) error {
+	return nil
+}
+func (m *compareMem) LoadRelations(_ context.Context, ids []string) (map[string]relationship.Scores, error) {
+	out := map[string]relationship.Scores{}
+	for _, id := range ids {
+		if s, ok := m.scores[id]; ok {
+			out[id] = s
+		}
+	}
+	for _, row := range m.known {
+		for _, id := range ids {
+			if row.ID == id {
+				out[id] = row.Scores
+			}
+		}
+	}
+	return out, nil
+}
+func (m *compareMem) ListKnownRelations(context.Context) ([]relationship.Known, error) {
+	return append([]relationship.Known{}, m.known...), nil
+}
+func (m *compareMem) RelationSpent(context.Context, string, time.Time) (relationship.Spent, error) {
+	return relationship.Spent{}, nil
+}
+func (m *compareMem) SaveRelation(context.Context, string, string, relationship.Scores, relationship.Scores, relationship.Delta, string) error {
+	return nil
 }
 
 func TestChatReplyKeepsShortDeadline(t *testing.T) {

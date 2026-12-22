@@ -22,8 +22,8 @@ func TestCounterGe(t *testing.T) {
 }
 
 func TestStripPeriods(t *testing.T) {
-	if got := Polish("こんにちは。何か"); got != "こんにちは\n何か" {
-		t.Fatalf("%q", got)
+	if got := Polish("こんにちは。何か"); got != "こんにちは。何か" {
+		t.Fatalf("mid-line period rewritten: %q", got)
 	}
 	if got := Polish("おわり。"); got != "おわり" {
 		t.Fatalf("%q", got)
@@ -31,8 +31,11 @@ func TestStripPeriods(t *testing.T) {
 	if got := Polish("行。\n次"); got != "行\n次" {
 		t.Fatalf("%q", got)
 	}
-	if got := Polish("文。 次"); got != "文\n次" {
-		t.Fatalf("%q", got)
+	if got := Polish("文。 次"); got != "文。 次" {
+		t.Fatalf("mid-line period rewritten: %q", got)
+	}
+	if got := Polish("おわり。  "); got != "おわり" {
+		t.Fatalf("trailing period and spaces %q", got)
 	}
 	if got := Polish("ほんと?"); got != "ほんと?" {
 		t.Fatalf("%q", got)
@@ -49,11 +52,11 @@ func TestPolishSkipsCodeAndURL(t *testing.T) {
 		t.Fatalf("inline %q", got)
 	}
 	inlineFence := "前。```html\n三个。 <svg viewBox=\"0 0\"></svg>```あと。"
-	if got := Polish(inlineFence); got != "前```html\n三个。 <svg viewBox=\"0 0\"></svg>```あと" {
+	if got := Polish(inlineFence); got != "前。```html\n三个。 <svg viewBox=\"0 0\"></svg>```あと" {
 		t.Fatalf("inline fence %q", got)
 	}
 	url := "見て https://example.com/a.b。続き"
-	if got := Polish(url); got != "見て https://example.com/a.b\n続き" {
+	if got := Polish(url); got != "見て https://example.com/a.b。続き" {
 		t.Fatalf("url %q", got)
 	}
 }
