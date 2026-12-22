@@ -34,7 +34,7 @@ func Polish(s string) string {
 	}
 	var bad []rune
 	out := mapPlain(s, func(part string) string {
-		fixed := stripPeriods(fixCounter(part))
+		fixed := stripPeriods(fixCounter(normalizeEllipsis(part)))
 		bad = append(bad, simplifiedRunes(fixed)...)
 		return fixed
 	})
@@ -273,6 +273,31 @@ func parseKanjiNum(rs []rune) (int, bool) {
 		}
 	}
 	return total + cur, true
+}
+
+func normalizeEllipsis(s string) string {
+	rs := []rune(s)
+	var b strings.Builder
+	for i := 0; i < len(rs); {
+		if rs[i] != '.' {
+			b.WriteRune(rs[i])
+			i++
+			continue
+		}
+		j := i + 1
+		for j < len(rs) && rs[j] == '.' {
+			j++
+		}
+		if j-i >= 3 {
+			b.WriteRune('…')
+		} else {
+			for k := i; k < j; k++ {
+				b.WriteByte('.')
+			}
+		}
+		i = j
+	}
+	return b.String()
 }
 
 func stripPeriods(s string) string {

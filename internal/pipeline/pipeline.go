@@ -777,7 +777,7 @@ func (p *Pipeline) withScene(ctx context.Context, base promptParts, scene string
 }
 
 func insertExamples(user, block string) string {
-	const mark = "JSON オブジェクトだけを返してください。"
+	const mark = prompt.FormatReminder
 	section := "## 好まれた返事\n" + strings.TrimSpace(block) + "\n\n"
 	if i := strings.Index(user, mark); i >= 0 {
 		return user[:i] + section + user[i:]

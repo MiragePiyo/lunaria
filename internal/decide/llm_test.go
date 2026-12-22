@@ -26,6 +26,9 @@ func TestSpeakPromptKeepsHumanQuestionsQuiet(t *testing.T) {
 		if !strings.Contains(sys, "AIで見た目も作ったの？") || !strings.Contains(sys, "必ず") {
 			t.Fatalf("prompt %s", sys)
 		}
+		if !strings.Contains(sys, "continuation") || !strings.Contains(sys, "やり直し") || !strings.Contains(sys, "三人称") {
+			t.Fatalf("continuation criteria missing: %s", sys)
+		}
 		return llm.Response{Content: `{"respond":false,"reason":"開発者への質問"}`}, nil
 	}}
 	d := &LLM{Client: s, Model: func() (string, string) { return "m", "none" }, PrimaryWait: time.Second}

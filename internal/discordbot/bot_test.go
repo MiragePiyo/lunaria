@@ -5,9 +5,11 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bwmarrin/discordgo"
 
+	"github.com/MiragePiyo/lunaria/internal/presence"
 	"github.com/MiragePiyo/lunaria/internal/text"
 )
 
@@ -123,6 +125,41 @@ func TestDiscordFilesStayInMemory(t *testing.T) {
 	body, err := io.ReadAll(files[0].Reader)
 	if err != nil || string(body) != "<p>ルナリア</p>" {
 		t.Fatalf("%q %v", body, err)
+	}
+}
+
+func TestContinuationRejectKeepsBurstOpen(t *testing.T) {
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	g := presence.New(presence.Config{
+		Allowed:       map[string]struct{}{"c": {}},
+		Window:        3 * time.Minute,
+		ChannelWindow: 90 * time.Second,
+		Now:           func() time.Time { return now },
+	})
+	g.NoteReply("c", "u")
+	b := &Bot{Gate: g}
+	first := &discordgo.Message{ChannelID: "c", Author: &discordgo.User{ID: "u"}, Content: "ちょっと待って"}
+	if b.finishInterject(first, presence.KindContinuation, false, "aside", "m", nil) {
+		t.Fatal("first reject should not reply")
+	}
+	if got := g.Classify(presence.Incoming{ChannelID: "c", AuthorID: "u", Content: "今のやり直しで", At: now.Add(2 * time.Second)}); got.Kind != presence.KindContinuation {
+		t.Fatalf("second burst message %s %s", got.Kind, got.Reason)
+	}
+	second := &discordgo.Message{ChannelID: "c", Author: &discordgo.User{ID: "u"}, Content: "今のやり直しで"}
+	if b.finishInterject(second, presence.KindContinuation, false, "aside", "m", nil) {
+		t.Fatal("second reject should not reply")
+	}
+	if got := g.Classify(presence.Incoming{ChannelID: "c", AuthorID: "u", Content: "まだ？", At: now.Add(3 * time.Second)}); got.Kind != presence.KindIgnore {
+		t.Fatalf("window should close after two rejects %s %s", got.Kind, got.Reason)
+	}
+
+	g.NoteReply("c", "u")
+	guest := &discordgo.Message{ChannelID: "c", Author: &discordgo.User{ID: "guest"}, Content: "私も気になる"}
+	if got := g.Classify(presence.Incoming{ChannelID: "c", AuthorID: "guest", Content: guest.Content, At: now.Add(15 * time.Second)}); got.Kind != presence.KindContinuation {
+		t.Fatalf("guest channel window %s %s", got.Kind, got.Reason)
+	}
+	if b.finishInterject(guest, presence.KindContinuation, true, "follow", "m", nil) != true {
+		t.Fatal("accepted continuation")
 	}
 }
 

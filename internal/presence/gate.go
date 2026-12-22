@@ -43,6 +43,7 @@ type Config struct {
 	Allowed         map[string]struct{}
 	Names           []string
 	Window          time.Duration
+	ChannelWindow   time.Duration
 	CapWindow       time.Duration
 	ChannelCap      int
 	UserCap         int
@@ -50,21 +51,31 @@ type Config struct {
 	Now             func() time.Time
 }
 
+const (
+	defaultWindow        = 3 * time.Minute
+	defaultChannelWindow = 90 * time.Second
+	rejectCloseAfter     = 2
+)
+
 // Gate is safe for concurrent Classify calls.
 type Gate struct {
 	allowed         map[string]struct{}
 	names           []string
 	window          time.Duration
+	channelWindow   time.Duration
 	capWindow       time.Duration
 	channelCap      int
 	userCap         int
 	mentionCooldown time.Duration
 	now             func() time.Time
 
-	mu   sync.Mutex
-	wins map[string]time.Time
-	hits []hit
-	cool map[string]time.Time
+	mu      sync.Mutex
+	wins    map[string]time.Time
+	chWins  map[string]time.Time
+	shut    map[string]struct{}
+	rejects map[string]int
+	hits    []hit
+	cool    map[string]time.Time
 }
 
 type hit struct {
@@ -76,7 +87,13 @@ type hit struct {
 // New builds a gate. ルナリア and lunaria are always names.
 func New(cfg Config) *Gate {
 	if cfg.Window <= 0 {
-		cfg.Window = 3 * time.Minute
+		cfg.Window = defaultWindow
+	}
+	if cfg.ChannelWindow <= 0 {
+		cfg.ChannelWindow = defaultChannelWindow
+	}
+	if cfg.ChannelWindow > cfg.Window {
+		cfg.ChannelWindow = cfg.Window
 	}
 	if cfg.CapWindow <= 0 {
 		cfg.CapWindow = 10 * time.Minute
@@ -94,12 +111,16 @@ func New(cfg Config) *Gate {
 		allowed:         cfg.Allowed,
 		names:           withDefaultNames(cfg.Names),
 		window:          cfg.Window,
+		channelWindow:   cfg.ChannelWindow,
 		capWindow:       cfg.CapWindow,
 		channelCap:      cfg.ChannelCap,
 		userCap:         cfg.UserCap,
 		mentionCooldown: cfg.MentionCooldown,
 		now:             cfg.Now,
 		wins:            map[string]time.Time{},
+		chWins:          map[string]time.Time{},
+		shut:            map[string]struct{}{},
+		rejects:         map[string]int{},
 		cool:            map[string]time.Time{},
 	}
 }
@@ -134,18 +155,29 @@ func (g *Gate) Classify(in Incoming) Verdict {
 		return Verdict{Kind: KindDirect, Reason: "name"}
 	}
 	if addressingSomeoneElse(in) {
-		delete(g.wins, pair(in.ChannelID, in.AuthorID))
+		g.closeLocked(in.ChannelID, in.AuthorID)
 		return Verdict{Kind: KindIgnore, Reason: "other"}
 	}
 	// 続きの窓は彼女が最後に送った時刻から。名前が入っていても、開いているあいだは言及のクールダウンより先。
-	if until, ok := g.wins[pair(in.ChannelID, in.AuthorID)]; ok && at.Before(until) {
+	// 発言者ごとの窓が無くても、同じチャンネルの短い窓が開いていれば他のメンバーの直後の続きも通す。
+	key := pair(in.ChannelID, in.AuthorID)
+	if until, ok := g.wins[key]; ok && at.Before(until) {
 		if g.overCap(in.ChannelID, in.AuthorID, at) {
 			return Verdict{Kind: KindIgnore, Reason: "cap"}
 		}
 		g.note(in.ChannelID, in.AuthorID, at)
 		return Verdict{Kind: KindContinuation, Reason: "window"}
 	}
-	delete(g.wins, pair(in.ChannelID, in.AuthorID))
+	delete(g.wins, key)
+	if until, ok := g.chWins[in.ChannelID]; ok && at.Before(until) {
+		if _, closed := g.shut[key]; !closed {
+			if g.overCap(in.ChannelID, in.AuthorID, at) {
+				return Verdict{Kind: KindIgnore, Reason: "cap"}
+			}
+			g.note(in.ChannelID, in.AuthorID, at)
+			return Verdict{Kind: KindContinuation, Reason: "channel window"}
+		}
+	}
 	if mentioned {
 		if until, ok := g.cool[pair(in.ChannelID, in.AuthorID)]; ok && at.Before(until) {
 			return Verdict{Kind: KindIgnore, Reason: "cooldown"}
@@ -160,13 +192,24 @@ func (g *Gate) Classify(in Incoming) Verdict {
 }
 
 // NoteReply は、彼女が送った時刻から続きの窓を開く。期限はその時刻に窓の長さを足したもの。
+// 同じチャンネルには、他のメンバーの直後の続き用に短い窓も開く。
 func (g *Gate) NoteReply(channelID, authorID string) {
 	if g == nil || channelID == "" || authorID == "" {
 		return
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.wins[pair(channelID, authorID)] = g.nowLocked().Add(g.window)
+	now := g.nowLocked()
+	key := pair(channelID, authorID)
+	g.wins[key] = now.Add(g.window)
+	g.chWins[channelID] = now.Add(g.channelWindow)
+	prefix := channelID + "\x00"
+	for k := range g.shut {
+		if strings.HasPrefix(k, prefix) {
+			delete(g.shut, k)
+		}
+	}
+	delete(g.rejects, key)
 }
 
 // NoteMention starts the mere-mention cooldown after she actually answered one.
@@ -180,13 +223,48 @@ func (g *Gate) NoteMention(channelID, authorID string) {
 }
 
 // Close ends the continuation window, for a topic change or a rejected follow-up.
+// The channel window stays open for other members. This author is kept out of it
+// until she replies to them again.
 func (g *Gate) Close(channelID, authorID string) {
 	if g == nil {
 		return
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	delete(g.wins, pair(channelID, authorID))
+	g.closeLocked(channelID, authorID)
+}
+
+// NoteReject records a rejected continuation. The first rejection leaves the
+// window open so a split two-message burst still reaches the classifier.
+// The window closes after rejectCloseAfter consecutive rejections.
+func (g *Gate) NoteReject(channelID, authorID string) {
+	if g == nil || channelID == "" || authorID == "" {
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	key := pair(channelID, authorID)
+	g.rejects[key]++
+	if g.rejects[key] >= rejectCloseAfter {
+		g.closeLocked(channelID, authorID)
+	}
+}
+
+// NoteAccept clears consecutive continuation rejections after she decides to reply.
+func (g *Gate) NoteAccept(channelID, authorID string) {
+	if g == nil || channelID == "" || authorID == "" {
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	delete(g.rejects, pair(channelID, authorID))
+}
+
+func (g *Gate) closeLocked(channelID, authorID string) {
+	key := pair(channelID, authorID)
+	delete(g.wins, key)
+	delete(g.rejects, key)
+	g.shut[key] = struct{}{}
 }
 
 func addressingSomeoneElse(in Incoming) bool {
@@ -240,6 +318,18 @@ func (g *Gate) prune(at time.Time) {
 	for k, until := range g.wins {
 		if !at.Before(until) {
 			delete(g.wins, k)
+			delete(g.rejects, k)
+		}
+	}
+	for ch, until := range g.chWins {
+		if !at.Before(until) {
+			delete(g.chWins, ch)
+			prefix := ch + "\x00"
+			for k := range g.shut {
+				if strings.HasPrefix(k, prefix) {
+					delete(g.shut, k)
+				}
+			}
 		}
 	}
 	for k, until := range g.cool {

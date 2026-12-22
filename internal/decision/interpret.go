@@ -26,7 +26,7 @@ type View struct {
 // A probability between the two tails is left unset so the existing rule decides.
 func limits(min float64) (def, recall float64) {
 	if min <= 0 || min >= 1 {
-		min = 0.8
+		min = 0.7
 	}
 	recall = 0.9
 	if min > recall {

@@ -199,16 +199,19 @@ func (b *Bot) finishInterject(m *discordgo.Message, kind string, respond bool, r
 	if err != nil {
 		slog.Warn("interject", "err", err, "channel", m.ChannelID, "user", m.Author.ID, "kind", kind)
 		if kind == presence.KindContinuation && b.Gate != nil {
-			b.Gate.Close(m.ChannelID, m.Author.ID)
+			b.Gate.NoteReject(m.ChannelID, m.Author.ID)
 		}
 		return false
 	}
 	slog.Info("interject", "channel", m.ChannelID, "user", m.Author.ID, "kind", kind, "respond", respond, "reason", reason, "model", model)
 	if !respond {
 		if kind == presence.KindContinuation && b.Gate != nil {
-			b.Gate.Close(m.ChannelID, m.Author.ID)
+			b.Gate.NoteReject(m.ChannelID, m.Author.ID)
 		}
 		return false
+	}
+	if kind == presence.KindContinuation && b.Gate != nil {
+		b.Gate.NoteAccept(m.ChannelID, m.Author.ID)
 	}
 	if kind == presence.KindMention && b.Gate != nil {
 		b.Gate.NoteMention(m.ChannelID, m.Author.ID)

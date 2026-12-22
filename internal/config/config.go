@@ -76,16 +76,17 @@ type Config struct {
 	GuildID         string
 	Status          string
 
-	Aliases             []string
-	MorningPlaces       []string
-	ContinueWindow      time.Duration
-	InterjectCapWindow  time.Duration
-	InterjectChannelCap int
-	InterjectUserCap    int
-	MentionCooldown     time.Duration
-	MemoryBatchHour     int
-	MemoryBatchMinute   int
-	MemoryNoteCap       int
+	Aliases               []string
+	MorningPlaces         []string
+	ContinueWindow        time.Duration
+	ChannelContinueWindow time.Duration
+	InterjectCapWindow    time.Duration
+	InterjectChannelCap   int
+	InterjectUserCap      int
+	MentionCooldown       time.Duration
+	MemoryBatchHour       int
+	MemoryBatchMinute     int
+	MemoryNoteCap         int
 
 	DecisionAPIKey        string
 	DecisionModel         string
@@ -185,6 +186,10 @@ func Load() (Config, error) {
 	c.Aliases = splitList(os.Getenv("LUNARIA_ALIASES"))
 	c.MorningPlaces = splitList(os.Getenv("LUNARIA_MORNING_PLACES"))
 	c.ContinueWindow = time.Duration(clamp(getenvInt("LUNARIA_CONTINUE_MINUTES", 3), 1, 30)) * time.Minute
+	c.ChannelContinueWindow = time.Duration(clamp(getenvInt("LUNARIA_CHANNEL_CONTINUE_SECONDS", 90), 15, 180)) * time.Second
+	if c.ChannelContinueWindow > c.ContinueWindow {
+		c.ChannelContinueWindow = c.ContinueWindow
+	}
 	c.InterjectCapWindow = time.Duration(clamp(getenvInt("LUNARIA_INTERJECT_CAP_MINUTES", 10), 1, 180)) * time.Minute
 	c.InterjectChannelCap = clamp(getenvInt("LUNARIA_INTERJECT_CHANNEL_CAP", 12), 1, 100)
 	c.InterjectUserCap = clamp(getenvInt("LUNARIA_INTERJECT_USER_CAP", 8), 1, 100)
@@ -359,7 +364,7 @@ func loadDecisionMode(apiKey string) (string, error) {
 func loadDecisionMin() (float64, error) {
 	v, ok := os.LookupEnv("LUNARIA_DECISION_MIN_CONFIDENCE")
 	if !ok || strings.TrimSpace(v) == "" {
-		return 0.8, nil
+		return 0.7, nil
 	}
 	n, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
 	if err != nil || n <= 0.5 || n >= 0.99 {

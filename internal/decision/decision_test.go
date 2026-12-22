@@ -67,8 +67,17 @@ func TestClassifyRequestAndParse(t *testing.T) {
 		t.Fatalf("kind %#v", kind)
 	}
 	search, _ := qs["intent_search"].(map[string]any)
-	if search["instructions"] != "過去の会話・リンク・発言を探す、またはネットで調べる必要があるか。天気、タイマー・リマインド、計算、要約、雑談は「いいえ」。" {
+	searchInstr, _ := search["instructions"].(string)
+	if !strings.Contains(searchInstr, "事実の誤り") || !strings.Contains(searchInstr, "元ネタ") {
 		t.Fatalf("search %#v", search["instructions"])
+	}
+	interject, _ := qs["interject"].(map[string]any)
+	interjectYes := ""
+	if criteria, ok := interject["criteria"].(map[string]any); ok {
+		interjectYes, _ = criteria["true_description"].(string)
+	}
+	if !strings.Contains(interjectYes, "continuation") || !strings.Contains(interjectYes, "やり直し") {
+		t.Fatalf("interject %#v", interject)
 	}
 	raw, _ := json.Marshal(qs)
 	if strings.Contains(string(raw), "none_of_the_above") {

@@ -195,6 +195,7 @@ func main() {
 			Allowed:         cfg.Allowed,
 			Names:           cfg.Aliases,
 			Window:          cfg.ContinueWindow,
+			ChannelWindow:   cfg.ChannelContinueWindow,
 			CapWindow:       cfg.InterjectCapWindow,
 			ChannelCap:      cfg.InterjectChannelCap,
 			UserCap:         cfg.InterjectUserCap,

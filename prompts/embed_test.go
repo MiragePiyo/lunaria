@@ -20,6 +20,15 @@ func TestEmbeddedSoul(t *testing.T) {
 	if !strings.Contains(set.Rules, "reply_to_index") || !strings.Contains(set.Rules, "雑談では道具を使わない") {
 		t.Fatal("rules missing reply schema or tool rule")
 	}
+	if !strings.Contains(set.Rules, "<<<meta>>>") || strings.Contains(set.Rules, "は text に書かない") {
+		t.Fatal("rules still describe the legacy text field")
+	}
+	if !strings.Contains(set.Rules, "/relation") || !strings.Contains(set.Identity, "/relation") {
+		t.Fatal("missing self-system awareness for relation overrides")
+	}
+	if !strings.Contains(set.Rules, "本文の無いメンション") || !strings.Contains(set.Identity, "呼び方を変えない") {
+		t.Fatal("missing bare-mention or naming consistency guidance")
+	}
 	index := SkillIndex(set.Skills)
 	if strings.Contains(index, "\n") || !strings.Contains(index, "calc=") || strings.Contains(index, "式か") {
 		t.Fatalf("skill index should be one line without bodies: %s", index)

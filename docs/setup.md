@@ -47,7 +47,7 @@
 | `LUNARIA_DECISION_API_KEY` | いいえ | 古い名前。`GOOGLE_STUDIO_APIKEY` が空のときだけ読む。起動時に非推奨と一度だけ知らせ、値は出さない |
 | `LUNARIA_DECISION_MODEL` | いいえ | 既定 `gemini-decision-2` |
 | `LUNARIA_DECISION_MODE` | いいえ | `off` / `shadow` / `live`。未設定でキーがあれば `live`、無ければ `off` |
-| `LUNARIA_DECISION_MIN_CONFIDENCE` | いいえ | 既定 `0.8`。noul が `1-この値` とこの値のあいだ、choice の confidence がこれ未満なら LLM に戻す。記憶の要否だけは 0.9 未満を真にしない |
+| `LUNARIA_DECISION_MIN_CONFIDENCE` | いいえ | 既定 `0.7`。noul が `1-この値` とこの値のあいだ、choice の confidence がこれ未満なら LLM に戻す。記憶の要否だけは 0.9 未満を真にしない |
 | `LUNARIA_EFFORT_REPLY` | いいえ | 本文。既定 `medium` |
 | `LUNARIA_EFFORT_TOOLS` | いいえ | ツールループ。既定 `medium` |
 | `LUNARIA_EFFORT_MEMORY` | いいえ | 夜間バッチ。既定 `low`。モデルは返答と同じ |
@@ -79,6 +79,7 @@
 | `LUNARIA_ALIASES` | いいえ | 追加の呼び名。カンマ区切り。`ルナリア` と `lunaria` は常に入る |
 | `LUNARIA_MORNING_PLACES` | いいえ | 朝の雨知らせを初めて置くときの地域。カンマ区切り（例: `東京,大阪`）。空なら置かない。置いたあとは予約の行が地域を持つ |
 | `LUNARIA_CONTINUE_MINUTES` | いいえ | 返事のあとに続きを見る分数。既定 3。1〜30 |
+| `LUNARIA_CHANNEL_CONTINUE_SECONDS` | いいえ | 同じチャンネルで、返事の直後に他のメンバーの続きを分類へ渡す秒数。既定 90。15〜180。発言者ごとの窓より長くはしない |
 | `LUNARIA_INTERJECT_CAP_MINUTES` | いいえ | 回数上限の窓。既定 10 |
 | `LUNARIA_INTERJECT_CHANNEL_CAP` | いいえ | その窓でのチャンネルあたりの判断回数。既定 12 |
 | `LUNARIA_INTERJECT_USER_CAP` | いいえ | ユーザーあたり。既定 8 |

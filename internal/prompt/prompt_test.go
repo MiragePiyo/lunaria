@@ -43,13 +43,19 @@ func TestAssembleStablePrefixOrder(t *testing.T) {
 		}
 		pos += i + len(part)
 	}
-	jsonAt := strings.Index(got.User, "JSON オブジェクトだけ")
+	formatAt := strings.Index(got.User, FormatReminder)
 	voiceAt := strings.Index(got.User, "## 口調の維持")
-	if jsonAt < 0 || voiceAt < jsonAt {
-		t.Fatalf("voice reminder should follow the JSON line:\n%s", got.User)
+	if formatAt < 0 || voiceAt < formatAt {
+		t.Fatalf("voice reminder should follow the format line:\n%s", got.User)
+	}
+	if !strings.Contains(got.User, "<<<meta>>>") || strings.Contains(got.User, "JSON オブジェクトだけ") || strings.Contains(got.User, "text 以外は Discord") {
+		t.Fatalf("format reminder still uses the legacy JSON-only text field:\n%s", got.User)
 	}
 	if !strings.Contains(got.User, "一人称はあたし") || !strings.Contains(got.User, "何かお手伝いできることはありますか") || !strings.Contains(got.User, "〜んです？") {
 		t.Fatalf("reminder missing:\n%s", got.User)
+	}
+	if strings.Contains(got.User, "text はルナリア") || strings.Contains(got.User, "JSON の断片は text") {
+		t.Fatalf("voice reminder still talks about a text field:\n%s", got.User)
 	}
 }
 

@@ -73,6 +73,30 @@ func TestStripRelationStatsLine(t *testing.T) {
 	}
 }
 
+func TestNormalizeEllipsis(t *testing.T) {
+	if got := Polish("待って..."); got != "待って…" {
+		t.Fatalf("three dots %q", got)
+	}
+	if got := Polish("待って...."); got != "待って…" {
+		t.Fatalf("four dots %q", got)
+	}
+	if got := Polish("まだ..途中"); got != "まだ..途中" {
+		t.Fatalf("two dots %q", got)
+	}
+	fence := "```\nwait...\n```"
+	if got := Polish(fence); got != fence {
+		t.Fatalf("fence %q", got)
+	}
+	inline := "これは `wait...` です"
+	if got := Polish(inline); got != inline {
+		t.Fatalf("inline %q", got)
+	}
+	url := "見て https://example.com/wait..."
+	if got := Polish(url); got != url {
+		t.Fatalf("url %q", got)
+	}
+}
+
 func TestSimplifiedLeft(t *testing.T) {
 	got := Polish("这は三个")
 	if got != "这は三つ" {

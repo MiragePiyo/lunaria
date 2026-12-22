@@ -64,10 +64,10 @@ func TestClampHistory(t *testing.T) {
 	if !c.MemoryBatch || !c.Interject || c.MemoryBatchHour != 4 || c.MemoryBatchMinute != 0 || c.MemoryNoteCap != 8 {
 		t.Fatalf("batch %+v", c)
 	}
-	if c.ContinueWindow != 3*time.Minute || c.InterjectUserCap != 8 || c.MentionCooldown != 15*time.Minute {
-		t.Fatalf("interject window %s cap %d cool %s", c.ContinueWindow, c.InterjectUserCap, c.MentionCooldown)
+	if c.ContinueWindow != 3*time.Minute || c.ChannelContinueWindow != 90*time.Second || c.InterjectUserCap != 8 || c.MentionCooldown != 15*time.Minute {
+		t.Fatalf("interject window %s channel %s cap %d cool %s", c.ContinueWindow, c.ChannelContinueWindow, c.InterjectUserCap, c.MentionCooldown)
 	}
-	if c.DecisionMode != "off" || c.DecisionModel != "gemini-decision-2" || c.DecisionMinConfidence != 0.8 {
+	if c.DecisionMode != "off" || c.DecisionModel != "gemini-decision-2" || c.DecisionMinConfidence != 0.7 {
 		t.Fatalf("decision %s %s %v", c.DecisionMode, c.DecisionModel, c.DecisionMinConfidence)
 	}
 }
