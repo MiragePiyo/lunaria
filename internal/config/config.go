@@ -192,7 +192,7 @@ func Load() (Config, error) {
 	c.MemoryNoteCap = clamp(getenvInt("LUNARIA_MEMORY_NOTE_CAP", 8), 1, 30)
 	c.LegacyReasoning = strings.TrimSpace(os.Getenv("OPENCODE_REASONING"))
 	c.DecisionAPIKey, c.DecisionKeyDeprecated = loadDecisionKey()
-	c.DecisionModel = getenv("LUNARIA_DECISION_MODEL", "gemini-decision-1")
+	c.DecisionModel = getenv("LUNARIA_DECISION_MODEL", "gemini-decision-2")
 	c.DecisionMode, err = loadDecisionMode(c.DecisionAPIKey)
 	if err != nil {
 		return Config{}, err

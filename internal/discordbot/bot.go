@@ -220,7 +220,7 @@ func (b *Bot) decisionModel() string {
 	if b.Decisions != nil && b.Decisions.Client != nil && strings.TrimSpace(b.Decisions.Client.Model) != "" {
 		return b.Decisions.Client.Model
 	}
-	return "gemini-decision-1"
+	return "gemini-decision-2"
 }
 
 func (b *Bot) beginDecision(ctx context.Context, s *discordgo.Session, m *discordgo.Message, kind string) *decision.Hint {

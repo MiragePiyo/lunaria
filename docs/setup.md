@@ -45,7 +45,7 @@
 | `LUNARIA_ROUTER_FALLBACK_EFFORT` | いいえ | その再試行の強さ。既定 `low` |
 | `GOOGLE_STUDIO_APIKEY` | いいえ | Google AI Studio の API キー。ログには出さない。空なら Decisions はオフ |
 | `LUNARIA_DECISION_API_KEY` | いいえ | 古い名前。`GOOGLE_STUDIO_APIKEY` が空のときだけ読む。起動時に非推奨と一度だけ知らせ、値は出さない |
-| `LUNARIA_DECISION_MODEL` | いいえ | 既定 `gemini-decision-1` |
+| `LUNARIA_DECISION_MODEL` | いいえ | 既定 `gemini-decision-2` |
 | `LUNARIA_DECISION_MODE` | いいえ | `off` / `shadow` / `live`。未設定でキーがあれば `live`、無ければ `off` |
 | `LUNARIA_DECISION_MIN_CONFIDENCE` | いいえ | 既定 `0.8`。noul が `1-この値` とこの値のあいだ、choice の confidence がこれ未満なら LLM に戻す。記憶の要否だけは 0.9 未満を真にしない |
 | `LUNARIA_EFFORT_REPLY` | いいえ | 本文。既定 `medium` |
