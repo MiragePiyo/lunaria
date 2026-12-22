@@ -328,6 +328,14 @@ func outsideCode(s string, fn func(string) string) string {
 				i = j + 1
 				continue
 			}
+			// 閉じない ` は本文として扱い、次の文字から走査を続ける。
+			j = i + 1
+			for j < len(s) && s[j] != '`' {
+				j++
+			}
+			b.WriteString(fn(s[i:j]))
+			i = j
+			continue
 		}
 		j := i
 		for j < len(s) && s[j] != '`' {

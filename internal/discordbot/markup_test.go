@@ -75,6 +75,41 @@ func TestDuplicateDisplayNamesStayPlain(t *testing.T) {
 	}
 }
 
+func TestOutsideCodeUnclosedBackticks(t *testing.T) {
+	upper := strings.ToUpper
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{name: "unclosed in the middle", in: "hello `world", want: "HELLO `WORLD"},
+		{name: "trailing backtick", in: "hello `", want: "HELLO `"},
+		{name: "unclosed before newline", in: "first `line\nsecond `line", want: "FIRST `LINE\nSECOND `LINE"},
+		{name: "unclosed fence", in: "```go\nfmt.Println(1)", want: "```go\nfmt.Println(1)"},
+		{name: "text before unclosed fence", in: "hello ```go\nfmt.Println(1)", want: "HELLO ```go\nfmt.Println(1)"},
+		{name: "valid inline code", in: "hello `code` world", want: "HELLO `code` WORLD"},
+		{name: "valid fenced code", in: "hello\n```\ncode\n```\nworld", want: "HELLO\n```\ncode\n```\nWORLD"},
+		{name: "lone backtick", in: "`", want: "`"},
+		{name: "closed span after unclosed line", in: "open `line\nkeep `code` here", want: "OPEN `LINE\nKEEP `code` HERE"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			done := make(chan string, 1)
+			go func() {
+				done <- outsideCode(tc.in, upper)
+			}()
+			select {
+			case got := <-done:
+				if got != tc.want {
+					t.Fatalf("got %q, want %q", got, tc.want)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("outsideCode did not return")
+			}
+		})
+	}
+}
+
 func TestStateFillsMissingMention(t *testing.T) {
 	state := discordgo.NewState()
 	if err := state.GuildAdd(&discordgo.Guild{
