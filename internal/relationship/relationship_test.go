@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestDerive(t *testing.T) {
@@ -110,5 +111,85 @@ func TestFormatOmitsNumbers(t *testing.T) {
 		if strings.Contains(text, strconv.Itoa(n)) {
 			t.Fatalf("score %d leaked:\n%s", n, text)
 		}
+	}
+}
+
+func TestTendencyOmitsStageNamesAndNumbers(t *testing.T) {
+	cases := []struct {
+		in   Scores
+		want string
+	}{
+		{Scores{}, "ふつう"},
+		{Scores{Affinity: 50, Trust: 70}, "近い"},
+		{Scores{Affinity: 80, Trust: 90}, "近い"},
+		{Scores{Exasperation: 55}, "少し呆れている"},
+		{Scores{Affinity: -30}, "警戒している"},
+		{Scores{Aversion: 70}, "距離がある"},
+	}
+	for _, tc := range cases {
+		got := Tendency(tc.in)
+		if got != tc.want {
+			t.Fatalf("%+v -> %q want %q", tc.in, got, tc.want)
+		}
+		for _, leak := range []string{"最親密", "親密", "通常", "呆れ・警戒", "嫌悪", "50", "70", "80", "90", "55", "30"} {
+			if strings.Contains(got, leak) {
+				t.Fatalf("tendency leaked %q in %q", leak, got)
+			}
+		}
+	}
+}
+
+func TestPickOthersExcludesSpeakerAndCaps(t *testing.T) {
+	known := []Known{
+		{ID: "speaker", Name: "太郎", Scores: Scores{Impression: "発言者の印象", Affinity: 80, Trust: 90}},
+		{ID: "recent", Name: "花子", Scores: Scores{Impression: "からかってくる"}},
+		{ID: "plain", Name: "次郎", Scores: Scores{}},
+		{ID: "noted", Name: "三郎", Scores: Scores{Impression: "頼みごとが多い", Exasperation: 60}},
+	}
+	for i := 0; i < 20; i++ {
+		id := "m" + strconv.Itoa(i)
+		known = append(known, Known{ID: id, Name: "メンバー" + strconv.Itoa(i), Scores: Scores{Impression: "印象" + strconv.Itoa(i), Affinity: 50, Trust: 70}})
+	}
+	recent := []Known{{ID: "recent", Name: "花子"}, {ID: "speaker", Name: "太郎"}, {ID: "ghost", Name: "記録なし"}}
+	got := PickOthers("speaker", recent, known, OtherCap)
+	if len(got) != OtherCap {
+		t.Fatalf("cap %d", len(got))
+	}
+	if got[0].ID != "recent" {
+		t.Fatalf("recent member should come first: %#v", got[0])
+	}
+	for _, p := range got {
+		if p.ID == "speaker" || p.ID == "ghost" || p.ID == "plain" {
+			t.Fatalf("unexpected member %#v in %#v", p, got)
+		}
+	}
+}
+
+func TestFormatOthersOmitsNumbersAndSpeaker(t *testing.T) {
+	text := FormatOthers([]Known{
+		{ID: "2", Name: "花子", Scores: Scores{Affinity: 47, Trust: 80, Impression: "夜更かししがちで、からかってくる"}},
+		{ID: "3", Name: "次郎", Scores: Scores{Exasperation: 61, Impression: "頼みごとが多くて少し疲れる"}},
+	})
+	if !strings.Contains(text, "花子") || !strings.Contains(text, "近い") || !strings.Contains(text, "からかってくる") {
+		t.Fatalf("missing other member:\n%s", text)
+	}
+	if !strings.Contains(text, "次郎") || !strings.Contains(text, "少し呆れている") {
+		t.Fatalf("missing tendency:\n%s", text)
+	}
+	if strings.Contains(text, "太郎") {
+		t.Fatalf("speaker leaked:\n%s", text)
+	}
+	for _, leak := range []string{"47", "80", "61", "最親密", "親密", "通常", "呆れ・警戒", "嫌悪"} {
+		if strings.Contains(text, leak) {
+			t.Fatalf("leaked %q:\n%s", leak, text)
+		}
+	}
+	long := strings.Repeat("あ", 200)
+	clipped := FormatOthers([]Known{{ID: "9", Name: "花子", Scores: Scores{Impression: long}}})
+	if strings.Contains(clipped, long) {
+		t.Fatal("impression was not clipped")
+	}
+	if utf8.RuneCountInString(clipped) > otherBlockRunes {
+		t.Fatalf("block too large %d", utf8.RuneCountInString(clipped))
 	}
 }

@@ -29,6 +29,12 @@ func TestEmbeddedSoul(t *testing.T) {
 	if !strings.Contains(set.Rules, "本文の無いメンション") || !strings.Contains(set.Identity, "呼び方を変えない") {
 		t.Fatal("missing bare-mention or naming consistency guidance")
 	}
+	if !strings.Contains(set.Rules, "嫌いな人はいません") || !strings.Contains(set.Identity, "嫌いな人はいません") {
+		t.Fatal("missing comparative-answer guidance")
+	}
+	if !strings.Contains(set.Rules, "半角スペースで文をつながない") || strings.Contains(set.Rules, "文の区切りは改行か空白にする") {
+		t.Fatal("period rule was not relaxed")
+	}
 	index := SkillIndex(set.Skills)
 	if strings.Contains(index, "\n") || !strings.Contains(index, "calc=") || strings.Contains(index, "式か") {
 		t.Fatalf("skill index should be one line without bodies: %s", index)

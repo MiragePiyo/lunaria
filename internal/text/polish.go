@@ -34,10 +34,11 @@ func Polish(s string) string {
 	}
 	var bad []rune
 	out := mapPlain(s, func(part string) string {
-		fixed := stripPeriods(fixCounter(normalizeEllipsis(part)))
+		fixed := fixCounter(normalizeEllipsis(part))
 		bad = append(bad, simplifiedRunes(fixed)...)
 		return fixed
 	})
+	out = stripPeriods(out)
 	if len(bad) > 0 {
 		slog.Warn("簡体字が残った", "chars", string(uniqueRunes(bad)))
 	}
@@ -301,25 +302,35 @@ func normalizeEllipsis(s string) string {
 }
 
 func stripPeriods(s string) string {
-	rs := []rune(s)
-	var b strings.Builder
-	for i := 0; i < len(rs); i++ {
-		if rs[i] != '。' {
-			b.WriteRune(rs[i])
+	lines := strings.Split(s, "\n")
+	fence := false
+	for i, line := range lines {
+		if strings.HasPrefix(strings.TrimSpace(line), "```") {
+			fence = !fence
 			continue
 		}
-		j := i + 1
-		for j < len(rs) && (rs[j] == ' ' || rs[j] == '\t' || rs[j] == '　') {
-			j++
-		}
-		if j >= len(rs) || rs[j] == '\n' {
-			i = j - 1
+		if fence {
 			continue
 		}
-		b.WriteByte('\n')
-		i = j - 1
+		lines[i] = trimTrailingPeriod(line)
 	}
-	return b.String()
+	return strings.Join(lines, "\n")
+}
+
+// trimTrailingPeriod drops 「。」 only at the end of a line. Mid-line 「。」 stays.
+func trimTrailingPeriod(line string) string {
+	rs := []rune(line)
+	j := len(rs)
+	for j > 0 && (rs[j-1] == ' ' || rs[j-1] == '\t' || rs[j-1] == '　') {
+		j--
+	}
+	if j == 0 || rs[j-1] != '。' {
+		return line
+	}
+	for j > 0 && rs[j-1] == '。' {
+		j--
+	}
+	return string(rs[:j])
 }
 
 func simplifiedRunes(s string) []rune {

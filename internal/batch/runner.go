@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/MiragePiyo/lunaria/internal/llm"
+	"github.com/MiragePiyo/lunaria/internal/relationship"
 	"github.com/MiragePiyo/lunaria/internal/schema"
 )
 
@@ -36,6 +37,9 @@ type Memory interface {
 	Notes(ctx context.Context, memberID string) ([]string, error)
 	ReplaceNotes(ctx context.Context, memberID, displayName string, bodies []string) error
 	LogUsage(ctx context.Context, kind, channelID, model string, usage llm.Usage, latency time.Duration) error
+	LoadRelations(ctx context.Context, ids []string) (map[string]relationship.Scores, error)
+	ListRelationEvents(ctx context.Context, discordID string, limit int) ([]relationship.Event, error)
+	SaveImpression(ctx context.Context, discordID, displayName, impression string) error
 }
 
 // Completer is one chat completion.
@@ -51,8 +55,11 @@ const notesKind = "member_notes"
 // Notes stay at effort none. low spends the token budget on reasoning and
 // returns finish_reason=length with an empty or cut-off JSON object.
 const (
-	notesMaxTokens   = 2048
-	notesRetryTokens = 4096
+	notesMaxTokens       = 2048
+	notesRetryTokens     = 4096
+	impressionMaxTokens  = 400
+	impressionEventLimit = 8
+	impressionMaxRunes   = relationship.MaxImpression
 )
 
 // Runner writes one local day's summaries and member notes.
@@ -224,11 +231,55 @@ func (r *Runner) curate(ctx context.Context, member *memberDay, day time.Time) e
 	if err := r.Memory.ReplaceNotes(ctx, member.id, member.name, next); err != nil {
 		return err
 	}
+	r.refreshImpression(ctx, member, day)
 	if err := r.Memory.MarkRan(ctx, notesKind, "", member.id, day); err != nil {
 		return err
 	}
 	slog.Info("memory batch notes", "member", member.id, "date", day.Format("2006-01-02"), "kept", len(next), "model", model)
 	return nil
+}
+
+// refreshImpression updates companion_relationships.impression for one active
+// member. A failure is logged and does not fail the notes unit.
+func (r *Runner) refreshImpression(ctx context.Context, member *memberDay, day time.Time) {
+	if r == nil || r.Memory == nil || r.LLM == nil || member == nil || member.id == "" {
+		return
+	}
+	cur := relationship.Scores{}
+	loaded, err := r.Memory.LoadRelations(ctx, []string{member.id})
+	if err != nil {
+		slog.Warn("memory batch impression", "member", member.id, "date", day.Format("2006-01-02"), "err", err)
+		return
+	}
+	if s, ok := loaded[member.id]; ok {
+		cur = s
+	}
+	events, err := r.Memory.ListRelationEvents(ctx, member.id, impressionEventLimit)
+	if err != nil {
+		slog.Warn("memory batch impression", "member", member.id, "date", day.Format("2006-01-02"), "err", err)
+		events = nil
+	}
+	raw, _, usage, model, latency, err := r.complete(ctx, "ses_impression_"+member.id, "memory_impression", impressionPrompt(member, cur, events), impressionMaxTokens, "none")
+	if err != nil {
+		slog.Warn("memory batch impression", "member", member.id, "date", day.Format("2006-01-02"), "err", err)
+		return
+	}
+	_ = r.Memory.LogUsage(ctx, "memory_impression", "", model, usage, latency)
+	next, err := parseImpression(raw)
+	if err != nil {
+		slog.Warn("memory batch impression", "member", member.id, "date", day.Format("2006-01-02"), "err", err)
+		return
+	}
+	next = clip(next, impressionMaxRunes)
+	if next == "" {
+		slog.Warn("memory batch impression", "member", member.id, "date", day.Format("2006-01-02"), "err", "empty impression")
+		return
+	}
+	if err := r.Memory.SaveImpression(ctx, member.id, member.name, next); err != nil {
+		slog.Warn("memory batch impression", "member", member.id, "date", day.Format("2006-01-02"), "err", err)
+		return
+	}
+	slog.Info("memory batch impression", "member", member.id, "date", day.Format("2006-01-02"), "model", model)
 }
 
 func (r *Runner) noteCap() int {
@@ -318,6 +369,52 @@ func notesPrompt(member *memberDay, existing []string, cap int) string {
 	b.WriteString("\nJSON {\"notes\":[{\"action\":\"keep|merge|discard\",\"body\":\"...\"}]}。")
 	b.WriteString("残すものは keep、まとめ直すものは merge、要らないものは discard。残したい本文はすべて列挙する。discard だけならメモは空になる。")
 	return b.String()
+}
+
+func impressionPrompt(member *memberDay, cur relationship.Scores, events []relationship.Event) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "メンバー: %s\n", member.name)
+	fmt.Fprintf(&b, "今の印象: %s\n", orNone(cur.Impression))
+	fmt.Fprintf(&b, "関係の段階: %s\n", relationship.Derive(cur))
+	fmt.Fprintf(&b, "関係の数値: affinity=%d trust=%d exasperation=%d aversion=%d\n", cur.Affinity, cur.Trust, cur.Exasperation, cur.Aversion)
+	b.WriteString("最近の関係の変化:\n")
+	if len(events) == 0 {
+		b.WriteString("（なし）\n")
+	} else {
+		for _, ev := range events {
+			reason := strings.TrimSpace(ev.Reason)
+			if reason == "" {
+				reason = "理由の記載なし"
+			}
+			fmt.Fprintf(&b, "- %s (affinity=%d trust=%d exasperation=%d aversion=%d)\n", clip(reason, 80), ev.Affinity, ev.Trust, ev.Exasperation, ev.Aversion)
+		}
+	}
+	b.WriteString("今日の発言:\n")
+	b.WriteString(clip(strings.Join(member.lines, "\n"), 3000))
+	b.WriteString("\nルナリアの視点で、この人への今の印象を1〜2文の日本語で書く。最近あったことと、今どう感じているか（軽い呆れ、頼りになる、からかってくる、など）を入れる。数値や段階の名前は本文に書かない。JSON {\"impression\":\"...\"}。")
+	return b.String()
+}
+
+func parseImpression(raw string) (string, error) {
+	obj, err := schema.JSONObject(raw)
+	if err != nil {
+		return "", err
+	}
+	var wire struct {
+		Impression string `json:"impression"`
+	}
+	if err := json.Unmarshal(obj, &wire); err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(wire.Impression), nil
+}
+
+func orNone(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return "（なし）"
+	}
+	return s
 }
 
 func parseSummary(raw string) (string, error) {
