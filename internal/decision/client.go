@@ -1,4 +1,4 @@
-// Package decision calls Google AI Studio's Decisions API (Gemini Decision 1).
+// Package decision calls Google AI Studio's Decisions API (Gemini Decision 2).
 // One request scores every routing question against the same short state.
 package decision
 
@@ -16,7 +16,7 @@ import (
 
 const (
 	defaultEndpoint = "https://generativelanguage.googleapis.com/v1beta/decisions"
-	defaultModel    = "gemini-decision-1"
+	defaultModel    = "gemini-decision-2"
 	defaultTimeout  = 3 * time.Second
 )
 

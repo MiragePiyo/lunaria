@@ -67,7 +67,7 @@ func TestClampHistory(t *testing.T) {
 	if c.ContinueWindow != 3*time.Minute || c.InterjectUserCap != 8 || c.MentionCooldown != 15*time.Minute {
 		t.Fatalf("interject window %s cap %d cool %s", c.ContinueWindow, c.InterjectUserCap, c.MentionCooldown)
 	}
-	if c.DecisionMode != "off" || c.DecisionModel != "gemini-decision-1" || c.DecisionMinConfidence != 0.8 {
+	if c.DecisionMode != "off" || c.DecisionModel != "gemini-decision-2" || c.DecisionMinConfidence != 0.8 {
 		t.Fatalf("decision %s %s %v", c.DecisionMode, c.DecisionModel, c.DecisionMinConfidence)
 	}
 }

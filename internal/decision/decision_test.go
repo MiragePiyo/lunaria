@@ -38,7 +38,7 @@ func TestClassifyRequestAndParse(t *testing.T) {
 		}`))
 	}))
 	defer srv.Close()
-	client := &Client{APIKey: "test-key", Model: "gemini-decision-1", Endpoint: srv.URL + "/v1beta/decisions", Timeout: time.Second}
+	client := &Client{APIKey: "test-key", Model: "gemini-decision-2", Endpoint: srv.URL + "/v1beta/decisions", Timeout: time.Second}
 	res, err := client.Classify(context.Background(), Input{
 		Kind: "continuation", Author: "太郎", Content: "じゃあ愛知で",
 		Recent: "a\nb\nc\nd\ne\nf\ng", PrevBot: "どこの天気？",
@@ -49,7 +49,7 @@ func TestClassifyRequestAndParse(t *testing.T) {
 	if gotHeader != "test-key" || gotPath != "/v1beta/decisions" {
 		t.Fatalf("header %s path %s", gotHeader, gotPath)
 	}
-	if body["model"] != "gemini-decision-1" {
+	if body["model"] != "gemini-decision-2" {
 		t.Fatalf("model %v", body["model"])
 	}
 	input, _ := body["input"].(string)
@@ -238,5 +238,89 @@ func TestShadowDoesNotBlock(t *testing.T) {
 	}
 	if _, ok := hint.Router(); ok {
 		t.Fatal("shadow affected routing")
+	}
+}
+
+func TestDefaultModel(t *testing.T) {
+	var body map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		_, _ = w.Write([]byte(`{"answers":{"interject":{"type":"noul","noul":0.1,"confidence":0.9},"kind":{"type":"choice","choice":"chat","confidence":0.9}},"usage":{"total_input_tokens":40,"total_output_tokens":0}}`))
+	}))
+	defer srv.Close()
+	client := &Client{APIKey: "test-key", Endpoint: srv.URL, Timeout: time.Second}
+	if _, err := client.Classify(context.Background(), Input{Content: "こんにちは"}); err != nil {
+		t.Fatal(err)
+	}
+	if body["model"] != "gemini-decision-2" {
+		t.Fatalf("default model %v", body["model"])
+	}
+}
+
+func TestNoulFullUnitInterval(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{
+		  "answers":{
+		    "interject":{"type":"noul","noul":1,"confidence":1},
+		    "kind":{"type":"choice","choice":"chat","confidence":0.93,"probabilities":{"chat":0.93,"fast":0.03,"task":0.02,"think":0.02}},
+		    "intent_weather":{"type":"noul","noul":0,"confidence":1},
+		    "intent_search":{"type":"noul","noul":0.005,"confidence":0.995},
+		    "intent_remind":{"type":"noul","noul":0.001,"confidence":0.999},
+		    "intent_schedule":{"type":"noul","noul":0,"confidence":1},
+		    "recall":{"type":"noul","noul":0.995,"confidence":0.995},
+		    "scene":{"type":"choice","choice":"none","confidence":0.9,"probabilities":{"none":0.9}},
+		    "mood":{"type":"choice","choice":"neutral","confidence":0.9,"probabilities":{"neutral":0.9}}
+		  },
+		  "usage":{"total_input_tokens":80,"total_output_tokens":0,"total_tokens":80}
+		}`))
+	}))
+	defer srv.Close()
+	client := &Client{APIKey: "test-key", Model: "gemini-decision-2", Endpoint: srv.URL, Timeout: time.Second}
+	res, err := client.Classify(context.Background(), Input{Content: "この前の話"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Answers["intent_weather"].Noul != 0 || res.Answers["interject"].Noul != 1 {
+		t.Fatalf("edges %+v", res.Answers)
+	}
+	if res.Answers["intent_search"].Noul != 0.005 || res.Answers["recall"].Noul != 0.995 {
+		t.Fatalf("tails %+v", res.Answers)
+	}
+	view := Interpret(res, Input{Content: "この前の話"}, 0.8)
+	if !view.RouterOK || view.Router.Kind != "chat" || !view.InterjectOK || !view.Respond {
+		t.Fatalf("%+v", view)
+	}
+	if view.Router.Recall == nil || !*view.Router.Recall {
+		t.Fatalf("recall %+v", view.Router.Recall)
+	}
+	no := Interpret(Result{Answers: map[string]Answer{
+		"kind":            {Type: "choice", Choice: "chat", Confidence: 0.92},
+		"interject":       {Type: "noul", Noul: 0, Confidence: 1},
+		"intent_weather":  {Type: "noul", Noul: 0.005, Confidence: 0.995},
+		"intent_search":   {Type: "noul", Noul: 0, Confidence: 1},
+		"intent_remind":   {Type: "noul", Noul: 0.001, Confidence: 0.999},
+		"intent_schedule": {Type: "noul", Noul: 0, Confidence: 1},
+		"recall":          {Type: "noul", Noul: 0, Confidence: 1},
+		"scene":           {Type: "choice", Choice: "none", Confidence: 0.9},
+		"mood":            {Type: "choice", Choice: "neutral", Confidence: 0.9},
+	}}, Input{Content: "うん"}, 0.8)
+	if !no.RouterOK || !no.InterjectOK || no.Respond || no.Router.Recall == nil || *no.Router.Recall {
+		t.Fatalf("zero %+v", no)
+	}
+	yes := Interpret(Result{Answers: map[string]Answer{
+		"kind":            {Type: "choice", Choice: "chat", Confidence: 0.92},
+		"interject":       {Type: "noul", Noul: 0.999, Confidence: 0.999},
+		"intent_weather":  {Type: "noul", Noul: 1, Confidence: 1},
+		"intent_search":   {Type: "noul", Noul: 0, Confidence: 1},
+		"intent_remind":   {Type: "noul", Noul: 0, Confidence: 1},
+		"intent_schedule": {Type: "noul", Noul: 0, Confidence: 1},
+		"recall":          {Type: "noul", Noul: 1, Confidence: 1},
+		"scene":           {Type: "choice", Choice: "none", Confidence: 0.9},
+		"mood":            {Type: "choice", Choice: "neutral", Confidence: 0.9},
+	}}, Input{Content: "天気は？"}, 0.8)
+	if !yes.RouterOK || yes.Router.Kind != "fast" || yes.Router.Tool != "weather" || !yes.Respond {
+		t.Fatalf("one %+v", yes)
 	}
 }
